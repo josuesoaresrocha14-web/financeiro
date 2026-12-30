@@ -326,7 +326,12 @@ function aplica(d, x) {
   if (x.tipo === 'cofrinho') d.lancamentos.push([x.data, x.categoria, x.movimento, v, x.quem]);
   else if (x.tipo === 'cartao') { const n = x.parcelas, c = Math.round(v * 100), p = Math.floor(c / n); for (let k = 0; k < n && i + k < 12; k++) d.meses[i + k].cartao.push([dataMais(x.data, k), x.quem, x.cartao, x.categoria, x.quem, (k ? p : c - p * (n - 1)) / 100, n > 1 ? `${k + 1}/${n}` : '']); }
   else {
-    const e = x.tipo === 'entrada', s = e ? v : -v, M = d.meses[i]; (e ? M.entradas : M.saidas).push([x.data, x.categoria, x.quem, e ? 'Recebido' : 'Pago', v, '']); M[e ? 'entrada' : 'saida'] += v;
+    const e = x.tipo === 'entrada', s = e ? v : -v, M = d.meses[i];
+    if (x.tipo === 'fatura') {
+      const f = (M.faturas || []).find(l => l[0] === x.cartao), l = M.saidas.find(l => l[2] === x.cartao && l[1] === x.categoria); if (f) { if (f[2] === 'Pago') return d; f[2] = 'Pago'; f[3] = v; f[5] = false; }
+      if (l) { if (l[3] === 'A pagar') M.aPagar = Math.max(0, M.aPagar - v); l[3] = 'Pago'; } else M.saidas.push([x.data, x.categoria, x.cartao, 'Pago', v, '']);
+    } else (e ? M.entradas : M.saidas).push([x.data, x.categoria, x.quem, e ? 'Recebido' : 'Pago', v, '']);
+    M[e ? 'entrada' : 'saida'] += v;
     for (let k = i; k < 12; k++) { d.meses[k].saldo += s; if (k > i) d.meses[k].inicial += s; }
   }
   return d;
@@ -348,7 +353,7 @@ async function envia() {
   } finally { mandando = false; }
   if (fila.some(x => x.ok)) atualiza();
 }
-const frase = x => `${real.format(x.valor)} ${x.tipo === 'cofrinho' ? `(${x.movimento.toLowerCase()})` : ''} em ${x.categoria}`.replace('  ', ' ');
+const frase = x => x.tipo === 'fatura' ? `${x.categoria}, ${real.format(x.valor)}` : `${real.format(x.valor)} ${x.tipo === 'cofrinho' ? `(${x.movimento.toLowerCase()})` : ''} em ${x.categoria}`.replace('  ', ' ');
 function redesenha() { let d = null; try { d = JSON.parse(guarda.get('dados')); } catch {} if (d && !exemplo) recebe(comFila(d)); }
 async function desfaz(x) {
   try { await busca(url, {acao: 'desfazer', id: x.id}); poeFila(fila.filter(y => y.id !== x.id)); redesenha(); toast('Lançamento desfeito'); atualiza(); }
@@ -357,16 +362,21 @@ async function desfaz(x) {
 
 // Uma pergunta por tela. Cada resposta decide qual é a próxima, e só aparece o que falta.
 let L = null;
-const CAMINHO = {conta: ['tipo', 'como', 'valor', 'cat', 'fim'], cartao: ['tipo', 'como', 'cartao', 'valor', 'cat', 'fim'], saida: ['tipo', 'como', 'valor', 'cat', 'fim'], entrada: ['tipo', 'valor', 'cat', 'fim'], cofrinho: ['tipo', 'mov', 'cat', 'valor', 'fim']};
-const caminho = () => CAMINHO[L.tipo] || CAMINHO.saida;
-const falta = {tipo: () => !L.tipo, como: () => !['conta', 'cartao'].includes(L.tipo), cartao: () => !D.cartoes.includes(L.cartao), mov: () => !L.movimento, valor: () => !L.valor, cat: () => !L.categoria, fim: () => true};
+const CAMINHO = {conta: ['tipo', 'como', 'valor', 'cat', 'fim'], cartao: ['tipo', 'como', 'cartao', 'valor', 'cat', 'fim'], saida: ['tipo', 'como', 'valor', 'cat', 'fim'], entrada: ['tipo', 'valor', 'cat', 'fim'], cofrinho: ['tipo', 'mov', 'cat', 'valor', 'fim'], fatura: ['tipo', 'qual', 'valor', 'fim'], fixa: ['tipo', 'qual', 'fim']};
+const caminho = () => CAMINHO[L.tipo === 'fatura' && L.fixo ? 'fixa' : L.tipo] || CAMINHO.saida;
+const falta = {qual: () => !L.cartao, tipo: () => !L.tipo, como: () => !['conta', 'cartao'].includes(L.tipo), cartao: () => !D.cartoes.includes(L.cartao), mov: () => !L.movimento, valor: () => !L.valor, cat: () => !L.categoria, fim: () => true};
+function faltaPonte() {
+  L = null; $('#lan').replaceChildren(h('div', {class: 'tela'}, h('h2', null, 'Falta um passo'), h('p', null, 'Para usar isso, a ponte com a planilha precisa ser atualizada uma vez, no computador.'), h('p', null, h('a', {href: 'ligar.html#atualizar', target: '_blank', rel: 'noopener'}, 'Ver o passo a passo')), h('button', {type: 'button', class: 'forte largo', onclick() { $('#lan').close(); atualiza(); }}, 'Entendi')));
+  if (!$('#lan').open) $('#lan').showModal();
+}
 function abreLan(x) {
-  if (!exemplo && !(D.versao >= 2)) { $('#lan').replaceChildren(h('div', {class: 'tela'}, h('h2', null, 'Falta um passo'), h('p', null, 'Para lançar pelo app, a ponte com a planilha precisa ser atualizada uma vez, no computador.'), h('p', null, h('a', {href: 'ligar.html#atualizar', target: '_blank', rel: 'noopener'}, 'Ver o passo a passo')), h('button', {type: 'button', class: 'forte largo', onclick() { $('#lan').close(); atualiza(); }}, 'Entendi'))); return $('#lan').open || $('#lan').showModal(); }
+  if (!exemplo && !(D.versao >= 2)) return faltaPonte();
   const n = iso(new Date()), a = String(D.ano), dt = n.slice(0, 4) === a ? n : n < a ? a + '-01-01' : a + '-12-31';
   L = x ? {...x} : {tipo: '', valor: 0, categoria: '', cartao: '', movimento: '', data: dt, quem: '', parcelas: 1};
   L.passo = x ? 'fim' : 'tipo'; if (!$('#lan').open) $('#lan').showModal(); tela();
 }
 function segue() {
+  if (L.passo === 'tipo' && L.tipo === 'fatura' && !exemplo && !(D.versao >= 3)) return faltaPonte();
   const c = caminho(), i = c.indexOf(L.passo);
   L.passo = L.muda ? c.find(p => falta[p]()) : c[i + 1]; if (L.passo === 'fim') L.muda = false;
   tela();
@@ -385,9 +395,15 @@ function opcoes() {
 }
 const cartoesOp = (l, sel, f) => h('div', {class: 'ops'}, l.map(([k, n, sub, cor]) => h('button', {type: 'button', 'aria-pressed': String(sel === k), onclick: () => { f(k); segue(); }}, cor && h('i', {style: `background:var(${cor})`}), h('span', null, h('b', null, n), sub && h('small', null, sub)), h('em', {'aria-hidden': 'true'}, '›'))));
 const TELAS = {
-  tipo: () => ['O que você quer lançar?', cartoesOp([['saida', 'Saída', 'Gastei ou paguei algo', '--s2'], ['entrada', 'Entrada', 'Recebi dinheiro', '--s3'], ['cofrinho', 'Cofrinho', 'Guardei ou retirei', '--s7']], ['conta', 'cartao'].includes(L.tipo) ? 'saida' : L.tipo, k => { if (k === 'saida' && ['conta', 'cartao'].includes(L.tipo)) return; if (k !== L.tipo) L.categoria = ''; L.tipo = k; })],
+  tipo: () => ['O que você quer lançar?', cartoesOp([['saida', 'Saída', 'Gastei ou paguei algo', '--s2'], ['entrada', 'Entrada', 'Recebi dinheiro', '--s3'], ['cofrinho', 'Cofrinho', 'Guardei ou retirei', '--s7'], ['fatura', 'Paguei a fatura', 'Marcar a fatura do cartão como paga', '--s1']], ['conta', 'cartao'].includes(L.tipo) ? 'saida' : L.tipo, k => { if (k === 'saida' && ['conta', 'cartao'].includes(L.tipo)) return; if (k !== L.tipo) { L.categoria = L.cartao = ''; L.valor = 0; L.fixo = false; } if (k === 'entrada' || k === 'cofrinho' || k === 'fatura') L.parcelas = 1; L.tipo = k; })],
   como: () => ['Como você pagou?', cartoesOp([['conta', 'Pix ou débito', 'Sai do saldo na hora', '--s3'], ['cartao', 'Cartão de crédito', 'Entra na fatura', '--s1']], L.tipo, k => { L.tipo = k; if (k === 'cartao') L.cartao = D.cartoes.length === 1 ? D.cartoes[0] : ''; if (k === 'conta') L.parcelas = 1; })],
   cartao: () => ['Qual cartão?', cartoesOp(D.cartoes.map((c, i) => [c, c, '', '--s' + (i % 8 + 1)]), L.cartao, k => { L.cartao = k; })],
+  qual: () => {
+    const m = +L.data.slice(5, 7), sel = h('select', {id: 'lm', 'aria-label': 'Mês da fatura'}, MESES.map((n, i) => h('option', {value: i + 1}, 'Fatura de ' + n))); sel.value = m;
+    sel.onchange = () => { L.data = `${D.ano}-${sel.value.padStart(2, '0')}-01`; L.cartao = ''; L.valor = 0; L.fixo = false; tela(0); };
+    const fs = (D.meses[m - 1].faturas || []).map((f, i) => { const paga = f[2] === 'Pago', nada = !paga && !f[5] && !f[3]; return h('button', {type: 'button', disabled: paga || nada ? '' : null, 'aria-pressed': String(L.cartao === f[0]), onclick() { const n = f[0] !== L.cartao; L.cartao = f[0]; L.categoria = f[1]; if (f[4]) L.data = f[4]; L.fixo = f[3] > 0; if (L.fixo) L.valor = f[3]; else if (n) L.valor = 0; segue(); }}, h('i', {style: `background:var(--s${i % 8 + 1})`}), h('span', null, h('b', null, f[1]), h('small', null, paga ? `Já está paga, ${real.format(f[3])}` : nada ? 'Nada para pagar neste mês' : `${f[3] ? real.format(f[3]) : 'Você digita o valor'}${f[4] ? `, vence dia ${+f[4].slice(8)}` : ''}`)), h('em', {'aria-hidden': 'true'}, paga ? '✓' : nada ? '' : '›')); });
+    return ['Qual fatura você pagou?', h('div', null, sel, h('div', {class: 'ops', style: 'margin-top:14px'}, fs))];
+  },
   mov: () => ['O que você fez?', cartoesOp([[DEP, 'Depositei', 'Guardei dinheiro', '--s3'], [RET, 'Retirei', 'Tirei dinheiro', '--s2'], [REN, 'Rendeu', 'O banco pagou rendimento', '--s7']], L.movimento, k => { L.movimento = k; })],
   valor: () => {
     const cart = L.tipo === 'cartao', v = h('input', {id: 'lv', inputmode: 'numeric', enterkeyhint: 'next', autocomplete: 'off', 'aria-label': 'Valor', value: L.valor ? real.format(L.valor) : '', placeholder: 'R$ 0,00'}), b = h('button', {type: 'submit', class: 'forte largo'}, 'Continuar'), x = h('p', {class: 'mut sm', id: 'lx'});
@@ -395,7 +411,7 @@ const TELAS = {
     v.oninput = () => { L.valor = Number(v.value.replace(/\D/g, '').slice(-9)) / 100; v.value = L.valor ? real.format(L.valor) : ''; v.setSelectionRange(v.value.length, v.value.length); pinta(); };
     const sel = h('select', {id: 'lp', 'aria-label': 'Parcelas'}, Array.from({length: 36}, (_, i) => h('option', {value: i + 1}, i ? `${i + 1} parcelas` : 'À vista'))); sel.value = L.parcelas; sel.onchange = () => { L.parcelas = +sel.value; pinta(); };
     pinta();
-    return [L.tipo === 'entrada' ? 'Quanto você recebeu?' : L.tipo === 'cofrinho' ? {[DEP]: 'Quanto você guardou?', [RET]: 'Quanto você retirou?', [REN]: 'Quanto rendeu?'}[L.movimento] : 'Quanto foi?', h('form', {onsubmit(e) { e.preventDefault(); if (L.valor) segue(); }}, v, cart && [h('p', {class: 'rot'}, 'Parcelou?'), sel, x], b), v];
+    return [L.tipo === 'fatura' ? 'Qual foi o valor da fatura?' : L.tipo === 'entrada' ? 'Quanto você recebeu?' : L.tipo === 'cofrinho' ? {[DEP]: 'Quanto você guardou?', [RET]: 'Quanto você retirou?', [REN]: 'Quanto rendeu?'}[L.movimento] : 'Quanto foi?', h('form', {onsubmit(e) { e.preventDefault(); if (L.valor) segue(); }}, v, cart && [h('p', {class: 'rot'}, 'Parcelou?'), sel, x], b), v];
   },
   cat: () => {
     const o = opcoes(), t = L.todas || o.length <= 8 ? o : [...new Set([...(L.categoria ? [L.categoria] : []), ...o])].slice(0, 6);
@@ -407,6 +423,7 @@ const TELAS = {
     d.onchange = () => { if (d.value >= d.min && d.value <= d.max) L.data = d.value; else d.value = L.data; pinta(); }; pinta();
     const q = h('input', {id: 'lq', maxlength: 60, autocomplete: 'off', enterkeyhint: 'done', value: L.quem, placeholder: 'Opcional', 'aria-label': 'Detalhe'}); q.oninput = () => { L.quem = q.value; };
     const linha = (r, v, p) => h('button', {type: 'button', onclick() { L.passo = p; L.muda = true; tela(-1); }}, h('span', null, r), h('b', null, v), h('em', null, 'Mudar'));
+    if (L.tipo === 'fatura') return ['Marcar como paga?', h('form', {onsubmit: manda}, h('div', {class: 'res'}, linha('Fatura', L.categoria, 'qual'), linha('Mês', MESES[+L.data.slice(5, 7) - 1], 'qual'), linha('Valor', real.format(L.valor), L.fixo ? 'qual' : 'valor')), h('p', {class: 'mut sm'}, 'O valor sai do saldo do mês.'), h('button', {type: 'submit', class: 'forte largo', id: 'lb'}, 'Marcar como paga'))];
     return ['Confira e lance', h('form', {onsubmit: manda}, h('div', {class: 'res'},
       linha('Valor', real.format(L.valor) + (L.parcelas > 1 ? ` em ${L.parcelas}x` : ''), 'valor'),
       L.tipo === 'cofrinho' ? linha('O que fez', L.movimento, 'mov') : L.tipo === 'entrada' ? linha('Tipo', 'Entrada', 'tipo') : linha('Pagamento', L.tipo === 'conta' ? 'Pix ou débito' : L.cartao, 'como'),
@@ -425,8 +442,8 @@ function tela(dir = 1) {
 }
 function manda(e) {
   e.preventDefault(); if (!L || !L.valor || !L.categoria) return;
-  const x = {id: Array.from(crypto.getRandomValues(new Uint8Array(12)), b => (b % 36).toString(36)).join(''), tipo: L.tipo, valor: L.valor, categoria: L.categoria, cartao: L.tipo === 'cartao' ? L.cartao : '', movimento: L.tipo === 'cofrinho' ? L.movimento : '', data: L.data, quem: L.quem.trim(), parcelas: L.tipo === 'cartao' ? L.parcelas : 1};
-  L = null; $('#lan').close(); per = +x.data.slice(5, 7); catSel = null; const v = {cofrinho: 'investimentos', entrada: 'resumo'}[x.tipo] || 'gastos'; if (vista !== v) abreAba(v); else scrollTo(0, 0);
+  const x = {id: Array.from(crypto.getRandomValues(new Uint8Array(12)), b => (b % 36).toString(36)).join(''), tipo: L.tipo, valor: L.valor, categoria: L.categoria, cartao: ['cartao', 'fatura'].includes(L.tipo) ? L.cartao : '', movimento: L.tipo === 'cofrinho' ? L.movimento : '', data: L.data, quem: L.quem.trim(), parcelas: L.tipo === 'cartao' ? L.parcelas : 1};
+  L = null; $('#lan').close(); per = +x.data.slice(5, 7); catSel = null; const v = {cofrinho: 'investimentos', entrada: 'resumo', fatura: 'resumo'}[x.tipo] || 'gastos'; if (vista !== v) abreAba(v); else scrollTo(0, 0);
   const n = aplica(structuredClone(D), x);
   if (exemplo) { recebe(n); return toast(`${frase(x)}: só no exemplo`); }
   poeFila([...fila, x]); recebe(n); envia();
@@ -446,7 +463,7 @@ function DEMO() {
       lanc.push([dt(m, 6), 'Reserva de emergência', DEP, 300 + m * 20, ''], [dt(m, 6), 'Documento veículos', DEP, 150, ''], [dt(m, 6), 'Manutenção', DEP, 100, ''], [dt(m, 28), 'Reserva de emergência', REN, 12 + m * 3, '']);
       if (m % 2) lanc.push([dt(m, 16), 'Objetivos', DEP, 200, ''], [dt(m, 23), 'Manutenção', RET, 120, 'Pneu']);
     }
-    M.entrada = soma(M.entradas, l => l[4]); M.saida = soma(M.saidas, l => l[4]); M.inicial = saldo; M.saldo = saldo += M.entrada - M.saida; M.fatura = m < 6 ? 640 : 0; M.proxima = soma(M.cartao, l => l[5]); return M;
+    M.entrada = soma(M.entradas, l => l[4]); M.saida = soma(M.saidas, l => l[4]); M.inicial = saldo; M.saldo = saldo += M.entrada - M.saida; M.fatura = m < 6 ? 640 : 0; M.proxima = soma(M.cartao, l => l[5]); M.faturas = [['Cartão A', 'Fatura Minha 💳', m < 6 ? 'Pago' : '', m < 6 ? 640 : 0, dt(m, 12), m >= 6]]; return M;
   });
   return {ok: true, ano, gastos: G, rendas: ['Trabalho fixo 💼', 'Renda extra💸', 'Aluguel equipamentos'], cartoes: ['Cartão A'], meses, cofrinhos: [['Reserva de emergência', 1000], ['Documento veículos', 0], ['Manutenção', 150], ['Objetivos', 0]].map(([nome, inicial]) => ({nome, inicial})), lancamentos: lanc};
 }
