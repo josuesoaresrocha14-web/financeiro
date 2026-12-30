@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8"><title>Ligar o painel à planilha</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer"><meta name="theme-color" content="#0b0c0b"><link rel="icon" href="icon-192.png"><link rel="stylesheet" href="fonts.css">
+<style>
+body{margin:0;background:#0b0c0b;color:#f2f3f0;font:18px/1.55 Figtree,system-ui,sans-serif}main{max-width:680px;margin:auto;padding:40px 20px 80px}
+h1,h2{font-family:'Hanken Grotesk',system-ui,sans-serif;font-weight:600;letter-spacing:-.02em;line-height:1.15;text-wrap:balance}h1{font-size:clamp(32px,6vw,46px);margin:0 0 12px}h2{font-size:24px;margin:44px 0 10px}
+p{margin:10px 0}ol{padding-left:1.3em;margin:10px 0}li{margin:10px 0;padding-left:4px}li::marker{color:#a9bda0;font-weight:600}a{color:#a9bda0}.m{color:#a8ada5}
+button{min-height:50px;border:0;border-radius:10px;padding:10px 22px;background:#a9bda0;color:#0b0c0b;font:600 17px Figtree,system-ui;cursor:pointer}button:disabled{opacity:.4;cursor:default}:focus-visible{outline:3px solid #a9bda0;outline-offset:3px}
+input{width:100%;min-height:52px;background:#161916;color:#f2f3f0;border:1px solid #6b7168;border-radius:10px;padding:12px;font:17px Figtree,system-ui;box-sizing:border-box}
+</style></head><body><main>
+<h1>Ligar o painel à planilha</h1><p>Faça uma vez só, no computador, com a conta Google que é dona da planilha. É o mesmo processo da agenda.</p>
+<h2>1. Cole o link da sua planilha</h2><p><input id="l" type="url" autocomplete="off" placeholder="https://docs.google.com/spreadsheets/d/…" aria-label="Link da planilha"></p><p class="m">O link é usado só nesta página, para preparar o código. Ele não é enviado a lugar nenhum.</p>
+<p><button id="c" disabled>Copiar código</button> <span id="s" role="status"></span></p>
+<h2>2. Cole no Google</h2><ol><li><a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">Abra um projeto novo do Apps Script</a>. Não use o que já existe dentro da planilha.</li><li>Apague tudo o que estiver escrito e cole o código.</li><li>Clique no ícone de disquete para salvar.</li></ol>
+<h2>3. Publique</h2><ol><li>Clique em <b>Implantar</b> e em <b>Nova implantação</b>.</li><li>Clique na engrenagem e escolha <b>App da Web</b>.</li><li>Em "Executar como", deixe <b>Eu</b>.</li><li>Em "Quem pode acessar", escolha <b>Qualquer pessoa</b>.</li><li>Clique em <b>Implantar</b>.</li></ol>
+<p class="m">"Qualquer pessoa" significa qualquer pessoa que tenha o endereço secreto. Quem tiver esse endereço vê os seus números, então não mostre a ninguém.</p>
+<h2>4. Autorize</h2><ol><li>Clique em <b>Autorizar acesso</b> e escolha a sua conta.</li><li>O Google avisa que não verificou o app, porque o código é seu. Clique em <b>Avançado</b> e em <b>Acessar</b>, no fim da tela.</li><li>Permita o acesso às planilhas.</li></ol>
+<p class="m">A permissão do Google fala em ver e editar, mas o código só lê. Não há nele nenhum comando que escreva.</p>
+<h2>5. Ligue o painel</h2><ol><li>Copie o endereço de <b>App da Web</b>, que termina em <b>/exec</b>.</li><li>No <a href="./">painel</a>, toque em <b>Ligar planilha</b> e cole.</li><li>No celular, instale o painel primeiro e cole o endereço dentro do app instalado.</li></ol>
+</main><script>
+const g=i=>document.getElementById(i);let base='';
+const id=()=>(g('l').value.match(/\/spreadsheets\/d\/([\w-]{20,})/)||[])[1],ve=()=>{g('c').disabled=!(base&&id());g('s').textContent=g('l').value&&!id()?'Este não parece o link da planilha.':''};
+fetch('leitor.gs').then(r=>r.ok?r.text():Promise.reject()).then(x=>{base=x;ve()}).catch(()=>g('s').textContent='Não carregou. Atualize a página.');
+g('l').oninput=ve;g('c').onclick=async()=>{try{await navigator.clipboard.writeText(base.replace('COLE_AQUI_O_LINK',id()));g('s').textContent='Copiado'}catch{g('s').textContent='O navegador não deixou copiar. Tente no Chrome.'}};
+</script></body></html>

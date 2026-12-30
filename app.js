@@ -1,0 +1,304 @@
+'use strict';
+const $ = s => document.querySelector(s), MES = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+const URL_OK = /^https:\/\/script\.google\.com\/(a\/macros\/[^/]+|macros)\/s\/[\w-]+\/exec$/;
+const calmo = matchMedia('(prefers-reduced-motion:reduce)').matches;
+const guarda = {get(k) { try { return localStorage.getItem('fin-' + k); } catch { return null; } }, set(k, v) { try { v === null ? localStorage.removeItem('fin-' + k) : localStorage.setItem('fin-' + k, v); } catch {} }};
+const h = (tag, at, ...f) => {
+  const e = document.createElement(tag);
+  for (const k in at || {}) k.startsWith('on') ? e[k] = at[k] : k === 'css' ? e.style.cssText = at[k] : at[k] !== null && at[k] !== undefined && e.setAttribute(k, at[k]);
+  e.append(...f.flat().filter(x => x !== null && x !== undefined && x !== false)); return e;
+};
+const svg = (tag, at) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in at) e.setAttribute(k, at[k]); return e; };
+const soma = (l, f) => Math.round(l.reduce((s, x) => s + f(x), 0) * 100) / 100;
+
+let oculto = guarda.get('oculto') === '1', D, url = guarda.get('url'), exemplo = !url, vista = guarda.get('vista') || 'resumo', per = 0, modo = 'tudo', catSel = null, todos = false, partes = {}, estado = 'off', hora = '';
+const real = new Intl.NumberFormat('pt-BR', {style: 'currency', currency: 'BRL'});
+const R = v => oculto ? 'R$ ••••' : real.format(v || 0);
+const curto = v => oculto ? '••' : Math.abs(v) >= 10000 ? (v / 1000).toLocaleString('pt-BR', {maximumFractionDigits: 1}) + ' mil' : v.toLocaleString('pt-BR', {maximumFractionDigits: 0});
+const pct = v => v === null ? '–' : v.toLocaleString('pt-BR', {maximumFractionDigits: Math.abs(v) < 10 ? 1 : 0}) + '%';
+const ddmm = d => d ? d.slice(8) + '/' + d.slice(5, 7) : '';
+
+// ---------- contas ----------
+const hoje = () => { if (exemplo) return 6; const n = new Date(); return n.getFullYear() === D.ano ? n.getMonth() + 1 : n.getFullYear() < D.ano ? 1 : 12; };
+const idx = p => p ? [p - 1] : D.meses.map((_, i) => i);
+const quando = () => per ? 'em ' + MESES[per - 1] : 'em ' + D.ano;
+const noMes = (l, i) => l[0] === '' ? false : +l[0].slice(0, 4) === D.ano && +l[0].slice(5, 7) === i + 1;
+// Gastos de um mês. "tudo" troca o pagamento da fatura pelas compras do cartão, para nada contar duas vezes.
+function gastos(i, m = modo) {
+  const M = D.meses[i], conta = M.saidas.map(l => ({d: l[0], cat: l[1], nome: l[2], desc: l[3], v: l[4], parc: l[5], via: 'Conta', pend: /^a pagar$/i.test(l[3]), fatura: D.cartoes.includes(l[2])}));
+  const cartao = M.cartao.map(l => ({d: l[0], cat: l[3], nome: l[1], desc: l[4], v: l[5], parc: l[6], via: l[2] || 'Cartão'}));
+  return m === 'conta' ? conta : m === 'cartao' ? cartao : [...conta.filter(x => !x.fatura), ...cartao];
+}
+const pagos = (i, m) => gastos(i, m).filter(x => !x.pend);
+const totalGasto = (i, m) => soma(pagos(i, m), x => x.v);
+const mov = (i, tipo, cof) => soma(D.lancamentos.filter(l => l[2] === tipo && (!cof || l[1] === cof) && noMes(l, i)), l => l[3]);
+const DEP = 'Depósito', RET = 'Resgate', REN = 'Rendimento';
+const liquido = (i, cof) => mov(i, DEP, cof) - mov(i, RET, cof) + mov(i, REN, cof);
+const saldoCof = (c, ate) => { let s = c.inicial; for (let i = 0; i < ate; i++) s += liquido(i, c.nome); return Math.round(s * 100) / 100; };
+const fim = () => per || 12;
+const renda = is => soma(is, i => D.meses[i].entrada);
+const taxa = is => { const r = renda(is); return r > 0 ? soma(is, i => mov(i, DEP)) / r * 100 : null; };
+
+// ---------- animação ----------
+function anima(el, para, desenha, ms = 900) {
+  const de = el._v || para.map(() => 0); cancelAnimationFrame(el._q);
+  if (calmo || document.hidden) { el._v = para; return desenha(para); }
+  const t0 = performance.now();
+  const passo = t => { const p = Math.min(1, Math.max(0, (t - t0) / ms)), k = 1 - Math.pow(1 - p, 4); el._v = para.map((v, i) => (de[i] || 0) + (v - (de[i] || 0)) * k); if (p === 1) el._v = para; desenha(el._v); if (p < 1) el._q = requestAnimationFrame(passo); };
+  el._q = requestAnimationFrame(passo);
+}
+const numero = (el, v, f = R) => v === null ? (el._v = null, cancelAnimationFrame(el._q), el.textContent = '–') : anima(el, [v], x => { el.textContent = f(x[0]); });
+const depois = f => requestAnimationFrame(() => requestAnimationFrame(f));
+
+// ---------- gráficos ----------
+function passo(max) { if (max <= 0) return 0; const b = Math.pow(10, Math.floor(Math.log10(max / 3))); return [1, 2, 2.5, 5, 10].map(k => k * b).find(k => max / k <= 4) || b * 10; }
+function dica(e, titulo, linhas) {
+  const d = $('#dica'); d.replaceChildren(h('strong', null, titulo), ...linhas.map(l => h('p', null, l.cor && h('i', {css: 'background:' + l.cor}), h('b', null, l.v), l.nome))); d.hidden = false;
+  const r = e.currentTarget.getBoundingClientRect(), w = d.offsetWidth; d.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + 'px';
+  const y = r.top - d.offsetHeight - 6; d.style.top = Math.max(8, y) + 'px';
+}
+const semDica = () => { $('#dica').hidden = true; };
+addEventListener('scroll', semDica, {passive: true});
+function tabela(host, cab, linhas) {
+  let d = host.querySelector(':scope>details'); if (!d) host.append(d = h('details', null, h('summary', null, 'Ver em tabela'), h('div', {class: 'tb'})));
+  d.lastChild.replaceChildren(h('table', null, h('thead', null, h('tr', null, cab.map(c => h('th', {scope: 'col'}, c)))), h('tbody', null, linhas.map(l => h('tr', null, l.map((c, i) => h(i ? 'td' : 'th', i ? null : {scope: 'row'}, c)))))));
+}
+// Colunas por mês. Séries lado a lado, ou empilhadas (valores negativos descem da linha do zero).
+function colunas(host, {series, pilha, linha, fmt = R, eixo = curto, alt = 200, ate = 12}) {
+  let p = host.querySelector('.plot');
+  if (!p) {
+    p = h('div', {class: 'plot', css: `height:${alt}px`}, h('div', {class: 'gs'}), h('div', {class: 'bands'}, MES.map(() => h('button', {class: 'band', type: 'button', onpointerleave: semDica, onblur: semDica}))));
+    host.append(p, h('div', {class: 'eixo', 'aria-hidden': 'true'}, MES.map(m => h('span', null, m[0]))));
+    if (linha) p.append(svg('svg', {'aria-hidden': 'true'}));
+  }
+  const pos = i => pilha ? series.reduce((s, x) => s + Math.max(0, x.vals[i]), 0) : Math.max(0, ...series.map(x => x.vals[i])), neg = i => pilha ? series.reduce((s, x) => s + Math.min(0, x.vals[i]), 0) : Math.min(0, ...series.map(x => x.vals[i]));
+  const mx = Math.max(0, ...MES.map((_, i) => pos(i))), mn = Math.min(0, ...MES.map((_, i) => neg(i))), st = passo(Math.max(mx, -mn)) || 1, topo = mx ? Math.ceil(mx / st - 1e-9) * st : st * (mn ? 0 : 1), base = Math.floor(mn / st + 1e-9) * st, H = v => v / (topo - base) * alt, z = H(-base);
+  const gs = p.firstChild, n = mx || mn ? Math.round((topo - base) / st) : 0;
+  while (gs.children.length > n + 1) gs.lastChild.remove(); while (gs.children.length < n + 1) gs.append(h('div', {class: 'g'}, h('span')));
+  [...gs.children].forEach((g, k) => { const v = base + k * st; g.style.bottom = z + H(v) + 'px'; g.classList.toggle('z', Math.abs(v) < 1e-9); g.firstChild.textContent = eixo(v); });
+  const bandas = [...p.querySelectorAll('.band')], larg = Math.min(24, bandas[0].clientWidth * (pilha || series.length === 1 ? .62 : .36));
+  bandas.forEach((b, i) => {
+    const mostra = e => dica(e, MES[i] + ' ' + D.ano, series.filter(s => !pilha || s.vals[i] || series.length < 3).map(s => ({cor: s.cor, v: fmt(s.vals[i]), nome: s.nome})).concat(pilha && !series.some(s => s.vals[i]) ? [{v: '', nome: 'Sem movimento'}] : []));
+    b.onpointerenter = b.onpointerdown = b.onfocus = mostra; b.setAttribute('aria-label', MESES[i] + ': ' + series.filter(s => !pilha || s.vals[i]).map(s => `${s.nome} ${fmt(s.vals[i])}`).join(', '));
+    b.classList.toggle('fraca', !!per && per !== i + 1); if (linha) return;
+    let a = 0, c = 0; const ultPos = series.reduce((u, s, k) => s.vals[i] > 0 ? k : u, -1), ultNeg = series.reduce((u, s, k) => s.vals[i] < 0 ? k : u, -1);
+    series.forEach((s, k) => {
+      let el = b.children[k]; const novo = !el; if (novo) b.append(el = h('div', {class: 'b'}));
+      const v = s.vals[i], t = Math.abs(H(v)); let y;
+      if (pilha) { if (v >= 0) { y = z + a; a += t; } else { c += t; y = z - c; } } else y = v >= 0 ? z : z - t;
+      const vao = pilha && t > 3 && (v > 0 ? k !== ultPos : v < 0 && k !== ultNeg) ? 2 : 0, x = pilha || series.length === 1 ? '50% - ' + larg / 2 + 'px' : k ? '50% + 1px' : `50% - ${larg + 1}px`;
+      const fim = () => { el.style.height = (v ? Math.max(1.5, t - vao) : 0) + 'px'; el.style.bottom = y + (v < 0 ? vao : 0) + 'px'; el.style.borderRadius = pilha && (v >= 0 ? k !== ultPos : k !== ultNeg) ? 0 : v >= 0 ? '4px 4px 0 0' : '0 0 4px 4px'; };
+      el.style.left = `calc(${x})`; el.style.width = larg + 'px'; el.style.background = s.cor; if (novo) { el.style.bottom = z + 'px'; el.style.transitionDelay = i * 35 + 'ms'; depois(() => { fim(); setTimeout(() => el.style.transitionDelay = '', 900); }); } else fim();
+    });
+  });
+  host.querySelectorAll('.eixo span').forEach((s, i) => s.classList.toggle('s', per === i + 1));
+  if (linha) {
+    const s = p.querySelector('svg'), w = p.clientWidth || 300, vals = series[0].vals; s.setAttribute('viewBox', `0 0 ${w} ${alt}`);
+    if (!s.firstChild) s.append(svg('path', {style: `fill:${series[0].cor};stroke:none;opacity:.1`}), svg('path', {style: `stroke:${series[0].cor};stroke-width:2`}), svg('g', {}));
+    anima(s, vals.map(v => H(v) + z), ys => {
+      const pt = ys.slice(0, ate).map((y, i) => [(i + .5) * w / 12, alt - y]), L = pt.map((q, i) => (i ? 'L' : 'M') + q[0].toFixed(1) + ' ' + q[1].toFixed(1)).join('');
+      s.children[1].setAttribute('d', L); s.children[0].setAttribute('d', L + `L${pt.at(-1)[0]} ${alt - z}L${pt[0][0]} ${alt - z}Z`);
+      const g = s.children[2], alvo = per && per <= ate ? per - 1 : ate - 1; if (!g.firstChild) g.append(svg('circle', {r: 5, style: `fill:${series[0].cor};stroke:var(--card);stroke-width:2`}));
+      g.firstChild.setAttribute('cx', pt[alvo][0]); g.firstChild.setAttribute('cy', pt[alvo][1]);
+    });
+  }
+  tabela(host, ['Mês', ...series.map(s => s.nome)], MES.map((m, i) => [m, ...series.map(s => s.vals[i] === null || (linha && i >= ate) ? '–' : fmt(s.vals[i]))]));
+}
+const legenda = l => h('div', {class: 'leg'}, l.map(([n, c]) => h('span', null, h('i', {css: 'background:' + c}), n)));
+const cartaoG = (t, sub, cls, ...f) => h('section', {class: cls || null}, h('h2', null, t), sub && h('p', {class: 'sub'}, sub), ...f);
+const quad = (rot, id) => h('div', null, h('span', {class: 'sm mut'}, rot), h('div', {class: 'val', id}), h('span', {class: 'sm mut', id: id + 's'}));
+const abre = (rot, id) => h('div', {class: 'abre'}, h('p', {class: 'mut', id: id + 'r'}, rot), h('div', {class: 'hero', id}), h('p', {class: 'mut', id: id + 's'}));
+const poe = (s, t) => { $(s).textContent = t; };
+const heroi = v => { const e = $('#he'); e.classList.toggle('longo', real.format(v).length > 11); numero(e, v); };
+
+function itens(host, l, vazio) {
+  const antes = new Set(host._k || []), tem = !!host._k, cont = {}; host._k = [];
+  host.replaceChildren(...(l.length ? l.map(x => { const b = [x.d, x.nome, x.v, x.sub].join('|'), k = b + '#' + (cont[b] = (cont[b] || 0) + 1); host._k.push(k); return h('div', {class: 'li' + (tem && !antes.has(k) && !host._troca ? ' novo' : '')}, h('time', null, ddmm(x.d)), h('div', null, h('strong', null, x.nome, x.tag && h('span', {class: 'tag'}, x.tag)), h('span', {class: 'sm mut'}, x.sub)), h('b', null, x.sinal || '', R(x.v))); }) : [h('p', {class: 'vazio'}, vazio)]));
+}
+
+// ---------- telas ----------
+const telas = {
+  resumo: {
+    monta: () => [abre('Saldo', 'he'),
+      h('div', {class: 'trio larga'}, quad('Entrou', 'q1'), quad('Saiu da conta', 'q2'), quad('Sobrou', 'q3'), quad('Investido da renda', 'q4')),
+      partes.es = cartaoG('Entradas e saídas', 'Dinheiro que passou pela conta em cada mês.', '', legenda([['Entradas', 'var(--in)'], ['Saídas', 'var(--out)']])),
+      partes.sd = cartaoG('Saldo no fim do mês', 'Como o seu dinheiro evolui no ano.', ''),
+      h('section', null, h('h2', null, 'Faturas dos cartões'), partes.ft = h('div')),
+      h('section', null, h('h2', null, 'De onde veio a renda'), partes.rd = h('div', {class: 'rank renda'}), partes.rv = h('p', {class: 'vazio'}))],
+    muda() {
+      const is = idx(per), ult = Math.max(hoje(), 1 + D.meses.reduce((u, m, i) => m.entradas.length + m.saidas.length ? i : u, 0)), m = D.meses[(per || ult) - 1], e = renda(is), s = soma(is, i => D.meses[i].saida), tx = taxa(is);
+      poe('#her', per ? 'Saldo no fim de ' + MESES[per - 1] : 'Saldo atual'); heroi(m.saldo);
+      const ap = soma(is, i => D.meses[i].aPagar), ar = soma(is, i => D.meses[i].aReceber);
+      poe('#hes', ap || ar ? [ap && `${R(ap)} a pagar`, ar && `${R(ar)} a receber`].filter(Boolean).join(' · ') : 'Nada pendente ' + quando());
+      numero($('#q1'), e); numero($('#q2'), s); numero($('#q3'), e - s); numero($('#q4'), tx, pct);
+      poe('#q3s', e ? pct((e - s) / e * 100) + ' da renda' : ''); poe('#q4s', R(soma(is, i => mov(i, DEP))) + ' depositados');
+      colunas(partes.es, {series: [{nome: 'Entradas', cor: 'var(--in)', vals: D.meses.map(x => x.entrada)}, {nome: 'Saídas', cor: 'var(--out)', vals: D.meses.map(x => x.saida)}]});
+      colunas(partes.sd, {linha: true, ate: ult, series: [{nome: 'Saldo', cor: 'var(--acc)', vals: D.meses.map(x => x.saldo)}]});
+      const k = (per || ult) - 1, f = [[MESES[k], m.fatura]]; f.push([k < 11 ? MESES[k + 1] : 'janeiro de ' + (D.ano + 1), m.proxima]);
+      partes.ft.replaceChildren(...f.map(([n, v]) => h('div', {class: 'li', css: 'grid-template-columns:minmax(0,1fr) auto'}, h('div', null, h('strong', null, 'Fatura de ' + n), h('span', {class: 'sm mut'}, m.entrada ? `${pct(v / m.entrada * 100)} do que entrou em ${MESES[k]}` : 'Sem entradas em ' + MESES[k])), h('b', null, R(v)))));
+      const r = {}; D.rendas.forEach(c => r[c] = 0); is.forEach(i => D.meses[i].entradas.forEach(l => { if (!/^a receber$/i.test(l[3])) r[l[1]] = (r[l[1]] || 0) + l[4]; }));
+      ranking(partes.rd, r, 'var(--in)'); partes.rv.textContent = e ? '' : 'Nenhuma entrada ' + quando() + '.'; partes.rv.hidden = !!e;
+    }
+  },
+  gastos: {
+    monta: () => [abre('Gastos', 'he'),
+      h('div', {class: 'larga'}, h('div', {class: 'seg', role: 'group', 'aria-label': 'Origem do gasto', css: 'margin:0'}, [['tudo', 'Tudo'], ['conta', 'Conta'], ['cartao', 'Cartão']].map(([k, n]) => h('button', {type: 'button', 'data-m': k, onclick() { modo = k; catSel = null; todos = false; troca(); }}, n)))),
+      h('section', null, h('h2', null, 'Por classificação'), h('p', {class: 'sub'}, 'Toque em uma para ver só os lançamentos dela.'), partes.rk = h('div', {class: 'rank'}), partes.rz = h('div', {class: 'zero'})),
+      h('div', {css: 'display:grid;gap:inherit;align-content:start'}, partes.gm = cartaoG('Mês a mês', ' ', ''), h('section', null, h('h2', null, 'Por onde saiu'), partes.via = h('div', {class: 'rank'}))),
+      h('section', {class: 'larga'}, partes.lt = h('h2'), partes.li = h('div'), partes.lm = h('button', {type: 'button', class: 'mais', onclick() { todos = true; troca(); }}))],
+    muda() {
+      const is = idx(per), l = is.flatMap(i => gastos(i)), pg = l.filter(x => !x.pend), t = soma(pg, x => x.v), cats = {}, vias = {};
+      document.querySelectorAll('[data-m]').forEach(b => b.setAttribute('aria-pressed', b.dataset.m === modo));
+      poe('#her', 'Gastos ' + quando()); heroi(t);
+      const ft = soma(is, i => soma(gastos(i, 'conta').filter(x => x.fatura && !x.pend), x => x.v)), e = renda(is);
+      poe('#hes', modo === 'tudo' ? (ft ? `Soma conta e compras no cartão. ${R(ft)} em pagamento de fatura ficam fora, para não contar duas vezes.` : 'Soma o que saiu da conta e as compras no cartão.') : modo === 'conta' ? 'Pix, débito, boletos e pagamento das faturas.' : 'Compras no crédito, pelo mês em que foram lançadas.');
+      D.gastos.forEach(c => cats[c] = 0); pg.forEach(x => { cats[x.cat] = (cats[x.cat] || 0) + x.v; vias[x.via] = (vias[x.via] || 0) + x.v; });
+      ranking(partes.rk, cats, 'var(--out)', c => { catSel = catSel === c ? null : c; todos = false; troca(); });
+      const z = Object.keys(cats).filter(c => !cats[c]); partes.rz.replaceChildren(...(z.length ? [h('p', {class: 'sm mut', css: 'width:100%'}, 'Sem gasto ' + quando()), ...z.map(c => h('span', null, c))] : []));
+      ranking(partes.via, vias, 'var(--out)'); partes.via.parentNode.hidden = !t;
+      partes.gm.querySelector('.sub').textContent = catSel || 'Todas as classificações';
+      colunas(partes.gm, {series: [{nome: 'Gastos', cor: 'var(--out)', vals: D.meses.map((_, i) => soma(pagos(i).filter(x => !catSel || x.cat === catSel), x => x.v))}]});
+      const v = l.filter(x => !catSel || x.cat === catSel).sort((a, b) => b.d.localeCompare(a.d)), n = todos ? v.length : 15;
+      partes.lt.textContent = catSel ? 'Lançamentos de ' + catSel : 'Lançamentos';
+      itens(partes.li, v.slice(0, n).map(x => ({d: x.d, nome: x.nome || x.desc || x.cat, sub: [x.cat, x.via, x.parc && 'parcela ' + x.parc].filter(Boolean).join(' · '), v: x.v, tag: x.pend && 'a pagar'})), 'Nenhum gasto lançado ' + quando() + '.');
+      partes.lm.hidden = v.length <= n; partes.lm.textContent = `Mostrar todos os ${v.length}`;
+    }
+  },
+  investimentos: {
+    monta: () => [abre('Total', 'he'),
+      h('section', {class: 'larga'}, h('h2', null, 'Seus cofrinhos'), h('p', {class: 'sub'}, 'O nível mostra a parte de cada um no total guardado.'), partes.pt = h('div', {class: 'potes'}, D.cofrinhos.map((c, k) => pote(c, k)))),
+      h('section', null, h('h2', null, 'Quanto da renda foi investido'), h('div', {class: 'aro'}, h('div', null, partes.aro = aro(), h('div', {class: 'pc', id: 'pc'})), h('p', {id: 'pct'}))),
+      partes.tx = cartaoG('Porcentagem investida por mês', 'Depósitos nos cofrinhos divididos pelo que entrou.', ''),
+      h('div', {class: 'trio larga'}, quad('Depositado', 'i1'), quad('Retirado', 'i2'), quad('Rendimento', 'i3'), quad('Resultado', 'i4')),
+      partes.dr = cartaoG('Depósitos e retiradas', 'Para cima entra, para baixo sai.', '', legenda(D.cofrinhos.map((c, k) => [c.nome, `var(--c${k})`]))),
+      partes.ev = cartaoG('Guardado no fim de cada mês', 'Saldo somado dos cofrinhos.', '', legenda(D.cofrinhos.map((c, k) => [c.nome, `var(--c${k})`]))),
+      h('section', {class: 'larga'}, h('h2', null, 'Resumo por cofrinho'), partes.tb = h('div', {class: 'tb', css: 'margin-top:10px'})),
+      h('section', {class: 'larga'}, h('h2', null, 'Movimentações'), partes.mv = h('div'))],
+    muda() {
+      const is = idx(per), sal = D.cofrinhos.map(c => saldoCof(c, fim())), t = soma(sal, x => x), dep = soma(is, i => mov(i, DEP)), ret = soma(is, i => mov(i, RET)), ren = soma(is, i => mov(i, REN)), e = renda(is), tx = taxa(is);
+      poe('#her', per ? 'Guardado no fim de ' + MESES[per - 1] : 'Guardado no Inter'); heroi(t);
+      const ini = soma(D.cofrinhos, c => c.inicial); poe('#hes', t - ini ? `${R(Math.abs(t - ini))} ${t > ini ? 'a mais' : 'a menos'} que no começo do ano` : 'Igual ao começo do ano');
+      sal.forEach((v, k) => {
+        const p = partes.pt.children[k], q = t > 0 ? Math.max(0, v) / t : 0, ant = p._s; p._s = v; numero(p.querySelector('.val'), v); p.querySelector('.fr').textContent = pct(q * 100) + ' do total';
+        const sobe = () => { p.querySelector('.agua').style.transform = `translateY(${q ? 96 - q * 88 : 105}%)`; }; ant === undefined ? depois(sobe) : sobe();
+        if (ant !== undefined && ant !== v && !partes._troca) { p.classList.remove('sobe', 'desce', 'mexe'); void p.offsetWidth; p.classList.add('mexe', v > ant ? 'sobe' : 'desce'); setTimeout(() => p.classList.remove('sobe', 'desce', 'mexe'), 3000); }
+      });
+      numero($('#pc'), tx, pct); anima(partes.aro, [Math.min(100, tx || 0)], x => partes.aro.lastChild.setAttribute('stroke-dasharray', `${x[0]} 100`));
+      poe('#pct', e ? `De ${R(e)} que entraram ${quando()}, ${R(dep)} foram para os cofrinhos.${ret ? ` Descontando as retiradas, ficaram ${R(dep - ret)} (${pct((dep - ret) / e * 100)}).` : ''}` : `Sem entradas lançadas ${quando()}, então ainda não dá para calcular.`);
+      colunas(partes.tx, {fmt: pct, eixo: v => v + '%', alt: 150, series: [{nome: 'Investido', cor: 'var(--acc)', vals: D.meses.map((_, i) => taxa([i]) || 0)}]});
+      numero($('#i1'), dep); numero($('#i2'), ret); numero($('#i3'), ren); numero($('#i4'), dep - ret + ren);
+      if (per > 1) { const df = dep - ret + ren - liquido(per - 2); poe('#i4s', df ? `${R(Math.abs(df))} ${df > 0 ? 'a mais' : 'a menos'} que em ${MESES[per - 2]}` : 'Igual a ' + MESES[per - 2]); } else poe('#i4s', 'depósitos − retiradas + rendimento');
+      const cs = D.cofrinhos;
+      colunas(partes.dr, {pilha: true, series: [...cs.map((c, k) => ({nome: c.nome + ', depósito', cor: `var(--c${k})`, vals: D.meses.map((_, i) => mov(i, DEP, c.nome))})), ...cs.map((c, k) => ({nome: c.nome + ', retirada', cor: `var(--c${k})`, vals: D.meses.map((_, i) => -mov(i, RET, c.nome))}))]});
+      const lim = Math.max(hoje(), 1 + D.lancamentos.reduce((u, l) => +l[0].slice(0, 4) === D.ano ? Math.max(u, +l[0].slice(5, 7) - 1) : u, 0));
+      colunas(partes.ev, {pilha: true, series: cs.map((c, k) => ({nome: c.nome, cor: `var(--c${k})`, vals: D.meses.map((_, i) => i < lim ? saldoCof(c, i + 1) : 0)}))});
+      const lin = cs.map((c, k) => [c.nome, per ? saldoCof(c, per - 1) : c.inicial, soma(is, i => mov(i, DEP, c.nome)), soma(is, i => mov(i, RET, c.nome)), soma(is, i => mov(i, REN, c.nome)), sal[k]]); lin.push(['Total', ...[1, 2, 3, 4, 5].map(j => soma(lin, x => x[j]))]);
+      partes.tb.replaceChildren(h('table', null, h('thead', null, h('tr', null, ['Cofrinho', 'Começo', 'Depósitos', 'Retiradas', 'Rendimento', 'Saldo'].map(c => h('th', {scope: 'col'}, c)))), h('tbody', null, lin.map(l => h('tr', null, l.map((c, j) => h(j ? 'td' : 'th', j ? null : {scope: 'row'}, j ? R(c) : c)))))));
+      itens(partes.mv, D.lancamentos.filter(l => is.some(i => noMes(l, i))).map((l, k) => ({l, k})).sort((a, b) => b.l[0].localeCompare(a.l[0]) || b.k - a.k).map(({l}) => ({d: l[0], nome: l[1], sub: [l[2] === RET ? 'Retirada' : l[2], l[4]].filter(Boolean).join(' · '), v: l[3], sinal: l[2] === RET ? '− ' : '+ '})), 'Nenhuma movimentação ' + quando() + '.');
+    }
+  }
+};
+function aro() { const s = svg('svg', {viewBox: '0 0 42 42', 'aria-hidden': 'true'}); s.append(svg('circle', {cx: 21, cy: 21, r: 15.915, style: 'stroke:var(--soft);stroke-width:4'}), svg('circle', {cx: 21, cy: 21, r: 15.915, 'stroke-dasharray': '0 100', transform: 'rotate(-90 21 21)', style: 'stroke:var(--acc);stroke-width:4'})); return s; }
+function pote(c, k) {
+  const o = svg('svg', {viewBox: '0 0 200 10', preserveAspectRatio: 'none', 'aria-hidden': 'true'}); o.append(svg('path', {d: 'M0 5Q12.5 0 25 5T50 5T75 5T100 5T125 5T150 5T175 5T200 5V10H0Z'}));
+  return h('div', {class: 'pote', css: `--k:var(--c${k})`}, h('div', {class: 'vidro', 'aria-hidden': 'true'}, h('div', {class: 'den'}, h('div', {class: 'agua'}, o)), h('div', {class: 'gota'})), h('div', {class: 'nome'}, c.nome), h('div', {class: 'val'}), h('div', {class: 'sm mut fr'}));
+}
+function ranking(host, obj, cor, clique) {
+  const l = Object.entries(obj).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]), t = soma(l, x => x[1]), mx = l.length ? l[0][1] : 1, el = host._r || (host._r = {});
+  host.classList.toggle('tem', !!clique && !!catSel); host.style.height = l.length * 56 + 'px';
+  for (const k in el) if (!l.some(x => x[0] === k)) { el[k].remove(); delete el[k]; }
+  l.forEach(([n, v], i) => {
+    let e = el[n]; const novo = !e;
+    if (novo) { e = el[n] = h(clique ? 'button' : 'div', {class: 'rk', type: clique ? 'button' : null, onclick: clique ? () => clique(n) : null}, h('span', null, h('em', null, n), h('b'), h('small')), h('u', {css: 'background:' + cor})); e.style.transform = `translateY(${i * 56}px)`; host.append(e); }
+    if (clique) e.setAttribute('aria-pressed', catSel === n);
+    numero(e.querySelector('b'), v); e.querySelector('small').textContent = pct(v / t * 100);
+    const f = () => { e.style.transform = `translateY(${i * 56}px)`; e.querySelector('u').style.width = Math.max(1, v / mx * 100) + '%'; }; novo ? depois(f) : f();
+  });
+  // ordem do teclado e do leitor de tela igual à ordem visual
+  l.forEach(([n], i) => { if (host.children[i] !== el[n] && !host.contains(document.activeElement)) host.insertBefore(el[n], host.children[i] || null); });
+}
+
+// ---------- desenho ----------
+function monta() { partes = {}; $('#app').replaceChildren(...telas[vista].monta()); document.querySelectorAll('#abas button').forEach(b => b.dataset.v === vista ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')); semDica(); troca(); }
+// troca: mudou o filtro. muda: chegaram dados novos (aí os cofrinhos pingam).
+function troca() { partes._troca = true; for (const k of ['li', 'mv']) if (partes[k]) partes[k]._troca = true; telas[vista].muda(); partes._troca = false; for (const k of ['li', 'mv']) if (partes[k]) partes[k]._troca = false; }
+function cabeca() {
+  poe('#ano', D.ano); $('#meses').replaceChildren(...['Ano', ...MES].map((m, i) => h('button', {type: 'button', 'aria-pressed': per === i, onclick() { per = i; todos = false; cabeca(); troca(); }}, m)));
+  const at = $('#meses [aria-pressed=true]'); $('#meses').scrollTo({left: at.offsetLeft - $('#meses').clientWidth / 2 + at.offsetWidth / 2, behavior: calmo ? 'auto' : 'smooth'});
+  $('#olho').setAttribute('aria-pressed', oculto);
+  const c = $('#conexao'); c.className = 'con ' + (exemplo ? '' : estado); c.lastChild.textContent = exemplo ? 'Exemplo' : estado === 'busy' && !hora ? 'Lendo…' : estado === 'off' ? 'Sem conexão' : hora; c.setAttribute('aria-label', 'Conexão com a planilha: ' + c.lastChild.textContent);
+}
+function aviso() {
+  const a = $('#aviso'); a.hidden = !exemplo; if (!exemplo) return;
+  a.replaceChildren(h('p', null, h('strong', null, 'Dados de exemplo. '), h('span', {class: 'mut'}, 'Estes números são inventados. Ligue a planilha para ver os seus.')), h('div', null, h('button', {type: 'button', class: 'forte', onclick: abreDlg}, 'Ligar planilha'), h('button', {type: 'button', onclick: () => simula(DEP)}, 'Simular depósito'), h('button', {type: 'button', onclick: () => simula(RET)}, 'Simular retirada')));
+}
+const toast = t => { const e = h('div', null, t); $('#toasts').append(e); setTimeout(() => e.remove(), 4500); };
+function recebe(n, avisa) {
+  const velho = D; D = n;
+  if (avisa && velho) {
+    const c = {}; velho.lancamentos.forEach(l => { const k = l.join('|'); c[k] = (c[k] || 0) + 1; });
+    const nv = n.lancamentos.filter(l => { const k = l.join('|'); return c[k] ? (c[k]--, false) : true; });
+    nv.length > 3 ? toast(nv.length + ' movimentações novas') : nv.forEach(l => toast(`${l[2] === RET ? 'Retirada' : l[2]} de ${R(l[3])} em ${l[1]}`));
+  }
+  cabeca(); partes.pt && partes.pt.children.length !== D.cofrinhos.length ? monta() : telas[vista].muda();
+}
+function simula(tipo) {
+  if (vista !== 'investimentos') { vista = 'investimentos'; monta(); }
+  const m = per || 6, c = D.cofrinhos[Math.floor(Math.random() * D.cofrinhos.length)], s = saldoCof(c, m), v = tipo === RET ? Math.min(s, 50 * (1 + Math.floor(Math.random() * 6))) : 100 * (1 + Math.floor(Math.random() * 6));
+  if (v <= 0) return toast('Este cofrinho está vazio');
+  const n = structuredClone(D); n.lancamentos.push([`${D.ano}-${String(m).padStart(2, '0')}-28`, c.nome, tipo, v, 'simulação']); recebe(n, true);
+}
+
+// ---------- planilha ----------
+let lendo = false;
+async function busca(u) {
+  const c = new AbortController(), t = setTimeout(() => c.abort(), 60000);
+  try { const r = await (await fetch(u, {method: 'POST', body: '{}', signal: c.signal, credentials: 'omit'})).json(); if (!r.ok || !Array.isArray(r.meses) || r.meses.length !== 12) throw Object.assign(new Error(r.erro || 'Resposta inesperada da planilha'), {msg: r.erro || 'Resposta inesperada da planilha'}); return r; } finally { clearTimeout(t); }
+}
+const agora = () => new Date().toLocaleTimeString('pt-BR', {hour: '2-digit', minute: '2-digit'});
+async function atualiza() {
+  if (exemplo || lendo || document.hidden) return; lendo = true; const u = url, anterior = JSON.stringify(D); estado = 'busy'; cabecaCon();
+  try { const n = await busca(u); if (u !== url) return; estado = 'on'; hora = agora(); const s = JSON.stringify(n); guarda.set('hora', hora); if (s !== anterior) { guarda.set('dados', s); recebe(n, true); } }
+  catch (x) { estado = 'off'; if (x.msg) toast(x.msg); } finally { lendo = false; cabecaCon(); }
+}
+function cabecaCon() { const c = $('#conexao'); if (exemplo) return; c.className = 'con ' + estado; c.lastChild.textContent = estado === 'off' ? 'Sem conexão' : hora || 'Lendo…'; }
+setInterval(atualiza, 30000); addEventListener('visibilitychange', atualiza); addEventListener('online', atualiza);
+function abreDlg() { $('#err').textContent = ''; $('#url').value = ''; $('#sair').hidden = exemplo; $('#dt').textContent = exemplo ? 'Ligar minha planilha' : 'Planilha ligada'; $('#dlg').showModal(); }
+$('#conexao').onclick = abreDlg; $('#fechar').onclick = () => $('#dlg').close();
+$('#sair').onclick = () => { for (const k of ['url', 'dados', 'hora']) guarda.set(k, null); url = null; exemplo = true; hora = ''; $('#dlg').close(); inicio(DEMO()); };
+$('#fcon').onsubmit = async e => {
+  e.preventDefault(); const u = $('#url').value.trim().replace(/[?#].*$/, ''), b = $('#fcon .forte'), er = $('#err'); if (b.disabled) return; er.textContent = '';
+  if (!URL_OK.test(u)) { er.textContent = 'Este não é o endereço certo. Ele começa com https://script.google.com e termina em /exec.'; return; }
+  b.disabled = true; b.textContent = 'Ligando…';
+  try { const n = await busca(u); url = u; exemplo = false; estado = 'on'; hora = agora(); guarda.set('url', u); guarda.set('dados', JSON.stringify(n)); guarda.set('hora', hora); $('#dlg').close(); inicio(n); toast('Planilha ligada'); }
+  catch (x) { er.textContent = x.msg || 'Não consegui falar com o Google. Confira a internet e se "Quem pode acessar" ficou como Qualquer pessoa.'; }
+  finally { b.disabled = false; b.textContent = 'Ligar'; }
+};
+$('#olho').onclick = () => { oculto = !oculto; guarda.set('oculto', oculto ? '1' : '0'); cabeca(); troca(); };
+document.querySelectorAll('#abas button').forEach(b => b.onclick = () => { vista = b.dataset.v; catSel = null; todos = false; guarda.set('vista', vista); monta(); scrollTo(0, 0); });
+let larg = innerWidth; addEventListener('resize', () => { if (innerWidth !== larg) { larg = innerWidth; troca(); } });
+
+// ---------- exemplo (números inventados) ----------
+function DEMO() {
+  const ano = 2027, dt = (m, d) => `${ano}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`; let saldo = 3000;
+  const G = ['Presentes', 'Mercado 🛒', 'Luz e Água', 'Internet 📶', 'Gasolina🚗', 'Saúde 🏥', 'Educação 📚', 'Fatura Minha 💳', 'Dízimo e doações ✝️', 'Assinaturas 🔁', 'Equipamentos', 'Roupa e calçados', 'Lanche e foods', 'Uber'];
+  const lanc = [], meses = MES.map((_, m) => {
+    const M = {saidas: [], entradas: [], cartao: [], aPagar: 0, aReceber: 0}, k = [1, .8, 1.15, .95, 1.25, .9][m];
+    if (m < 6) {
+      M.entradas = [[dt(m, 5), 'Trabalho fixo 💼', 'Cliente A', 'Recebido', 2500, ''], [dt(m, 12), 'Renda extra💸', 'Evento', 'Recebido', Math.round(900 * k), ''], [dt(m, 18), 'Aluguel equipamentos', 'Cliente B', 'Recebido', 600, '']];
+      M.cartao = [[dt(m, 3), 'Curso', 'Cartão A', 'Educação 📚', 'Curso', 120, `${m + 1}/12`], [dt(m, 9), 'Loja', 'Cartão A', 'Equipamentos', 'Tripé', Math.round(310 * k), ''], [dt(m, 11), 'Streaming', 'Cartão A', 'Assinaturas 🔁', 'Mensal', 55, ''], [dt(m, 20), 'Loja', 'Cartão A', 'Roupa e calçados', 'Camisa', Math.round(140 / k), '']];
+      M.saidas = [[dt(m, 4), 'Luz e Água', 'Companhia', 'Pago', Math.round(130 * k), ''], [dt(m, 7), 'Gasolina🚗', 'Posto', 'Pago', Math.round(260 / k), ''], [dt(m, 8), 'Mercado 🛒', 'Mercado', 'Pago', Math.round(420 * k), ''], [dt(m, 12), 'Fatura Minha 💳', 'Cartão A', 'Pago', 640, ''], [dt(m, 14), 'Dízimo e doações ✝️', 'Igreja', 'Pago', 300, ''], [dt(m, 22), 'Lanche e foods', 'Lanchonete', 'Pago', Math.round(95 * k), '']];
+      lanc.push([dt(m, 6), 'Reserva de emergência', DEP, 300 + m * 20, ''], [dt(m, 6), 'Documento veículos', DEP, 150, ''], [dt(m, 6), 'Manutenção', DEP, 100, ''], [dt(m, 28), 'Reserva de emergência', REN, 12 + m * 3, '']);
+      if (m % 2) lanc.push([dt(m, 16), 'Objetivos', DEP, 200, ''], [dt(m, 23), 'Manutenção', RET, 120, 'Pneu']);
+    }
+    M.entrada = soma(M.entradas, l => l[4]); M.saida = soma(M.saidas, l => l[4]); M.inicial = saldo; M.saldo = saldo += M.entrada - M.saida; M.fatura = m < 6 ? 640 : 0; M.proxima = soma(M.cartao, l => l[5]); return M;
+  });
+  return {ok: true, ano, gastos: G, rendas: ['Trabalho fixo 💼', 'Renda extra💸', 'Aluguel equipamentos'], cartoes: ['Cartão A'], meses, cofrinhos: [['Reserva de emergência', 1000], ['Documento veículos', 0], ['Manutenção', 150], ['Objetivos', 0]].map(([nome, inicial]) => ({nome, inicial})), lancamentos: lanc};
+}
+function inicio(d) { D = d; per = hoje(); catSel = null; aviso(); cabeca(); monta(); }
+if (!telas[vista]) vista = 'resumo';
+let salvo = null; if (url) try { salvo = JSON.parse(guarda.get('dados')); } catch {}
+if (url && !salvo) { url = null; exemplo = true; guarda.set('url', null); }
+hora = exemplo ? '' : guarda.get('hora') || ''; inicio(salvo && url ? salvo : DEMO()); atualiza();
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
