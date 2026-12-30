@@ -17,6 +17,7 @@ const real = new Intl.NumberFormat('pt-BR', {style: 'currency', currency: 'BRL'}
 const R = v => oculto ? 'R$ ••••' : real.format(v || 0);
 const curto = v => oculto ? '••' : Math.abs(v) >= 10000 ? (v / 1000).toLocaleString('pt-BR', {maximumFractionDigits: 1}) + ' mil' : v.toLocaleString('pt-BR', {maximumFractionDigits: 0});
 const pct = v => v === null ? '–' : v.toLocaleString('pt-BR', {maximumFractionDigits: Math.abs(v) < 10 ? 1 : 0}) + '%';
+const plural = (n, a, b) => `${n} ${n === 1 ? a : b}`;
 const ddmm = d => d ? d.slice(8) + '/' + d.slice(5, 7) : '';
 
 // ---------- contas ----------
@@ -51,6 +52,27 @@ function anima(el, para, desenha, ms = 900) {
 const numero = (el, v, f = R) => v === null ? (el._v = null, cancelAnimationFrame(el._q), el.textContent = '–') : anima(el, [v], x => { el.textContent = f(x[0]); });
 const depois = f => requestAnimationFrame(() => requestAnimationFrame(f));
 
+// ---------- cores ----------
+// As 8 maiores do ano têm cor fixa; se outra crescer num mês, ela pega uma cor livre. O resto fica cinza.
+const CORES = [1, 2, 3, 4, 5, 6, 7, 8].map(i => `var(--s${i})`), CINZA = 'var(--s0)';
+function cores(ano, agora) {
+  const ord = o => Object.entries(o).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).map(x => x[0]), fixa = {}, r = {}; ord(ano).slice(0, 8).forEach((n, i) => fixa[n] = CORES[i]);
+  const topo = ord(agora).slice(0, 8), usa = new Set(topo.map(n => fixa[n]).filter(Boolean)), livre = CORES.filter(c => !usa.has(c));
+  topo.forEach(n => r[n] = fixa[n] || livre.shift()); return n => r[n] || CINZA;
+}
+const junta = (l, k, v) => l.reduce((o, x) => (o[k(x)] = (o[k(x)] || 0) + v(x), o), {});
+// Pizza: fatias em ordem de tamanho, com o total no meio. Tocar numa fatia escolhe o item.
+function pizza(host, obj, {cor, meio, rot, sel, clique, ordem}) {
+  if (!host._s) { host.className = 'pizza'; const g = svg('svg', {viewBox: '0 0 42 42', 'aria-hidden': 'true'}); g.append(svg('circle', {cx: 21, cy: 21, r: 15.915, style: 'stroke:var(--soft);stroke-width:7.5'})); host.append(host._s = g, h('div', {class: 'meio'}, h('b'), h('span'))); host._f = {}; host._a = {}; }
+  let l = Object.entries(obj).filter(x => x[1] > 0); if (!ordem) l.sort((a, b) => b[1] - a[1]);
+  const t = soma(l, x => x[1]), resto = l.filter(x => cor(x[0]) === CINZA); if (!ordem && resto.length > 1) l = [...l.filter(x => cor(x[0]) !== CINZA), ['Outros', soma(resto, x => x[1])]];
+  const nomes = [...l.map(x => x[0]), ...Object.keys(host._a).filter(n => !l.some(x => x[0] === n))], alvo = nomes.map(n => { const x = l.find(y => y[0] === n); return x && t ? x[1] / t * 100 : 0; });
+  nomes.forEach(n => { let c = host._f[n]; if (!c) host._s.append(c = host._f[n] = svg('circle', {cx: 21, cy: 21, r: 15.915})); c.style.cssText = `stroke:${n === 'Outros' ? CINZA : cor(n)};stroke-width:${sel === n ? 8.5 : 7.5};opacity:${sel && sel !== n ? .3 : 1}`; c.onclick = clique && n !== 'Outros' ? () => clique(n) : null; });
+  host._v = nomes.map(n => host._a[n] || 0);
+  anima(host, alvo, v => { let a = 0; host._a = {}; nomes.forEach((n, i) => { const f = host._f[n], x = v[i]; if (!f) return; const g = x > 1.2 && l.length > 1 ? .55 : 0; if (x < .02 && !alvo[i]) { f.remove(); delete host._f[n]; return; } if (!f.isConnected) host._s.append(f); f.setAttribute('stroke-dasharray', `${Math.max(0, x - g)} ${100 - Math.max(0, x - g)}`); f.setAttribute('transform', `rotate(${-90 + a * 3.6} 21 21)`); host._a[n] = x; a += x; }); });
+  const m = host.querySelector('.meio'); if (t) { numero(m.firstChild, meio === undefined ? t : meio.v, meio === undefined ? v => oculto ? 'R$ ••' : 'R$ ' + Math.round(v).toLocaleString('pt-BR') : meio.f); m.lastChild.textContent = rot; } else { cancelAnimationFrame(m.firstChild._q); m.firstChild.textContent = ''; m.lastChild.textContent = 'Nada ainda'; }
+}
+
 // ---------- gráficos ----------
 function passo(max) { if (max <= 0) return 0; const b = Math.pow(10, Math.floor(Math.log10(max / 3))); return [1, 2, 2.5, 5, 10].map(k => k * b).find(k => max / k <= 4) || b * 10; }
 function dica(e, titulo, linhas) {
@@ -65,18 +87,18 @@ function tabela(host, cab, linhas) {
   d.lastChild.replaceChildren(h('table', null, h('thead', null, h('tr', null, cab.map(c => h('th', {scope: 'col'}, c)))), h('tbody', null, linhas.map(l => h('tr', null, l.map((c, i) => h(i ? 'td' : 'th', i ? null : {scope: 'row'}, c)))))));
 }
 // Colunas por mês. Séries lado a lado, ou empilhadas (valores negativos descem da linha do zero).
-function colunas(host, {series, pilha, linha, fmt = R, eixo = curto, alt = 200, ate = 12}) {
+function colunas(host, {series, pilha, linha, fmt = R, eixo = curto, alt = 190, ate = 12}) {
   let p = host.querySelector('.plot');
   if (!p) {
     p = h('div', {class: 'plot', css: `height:${alt}px`}, h('div', {class: 'gs'}), h('div', {class: 'bands'}, MES.map(() => h('button', {class: 'band', type: 'button', onpointerleave: semDica, onblur: semDica}))));
-    host.append(p, h('div', {class: 'eixo', 'aria-hidden': 'true'}, MES.map(m => h('span', null, m[0]))));
+    host.append(p, h('div', {class: 'eixo', 'aria-hidden': 'true'}, MES.map(m => h('span', null, m))));
     if (linha) p.append(svg('svg', {'aria-hidden': 'true'}));
   }
   const pos = i => pilha ? series.reduce((s, x) => s + Math.max(0, x.vals[i]), 0) : Math.max(0, ...series.map(x => x.vals[i])), neg = i => pilha ? series.reduce((s, x) => s + Math.min(0, x.vals[i]), 0) : Math.min(0, ...series.map(x => x.vals[i]));
   const mx = Math.max(0, ...MES.map((_, i) => pos(i))), mn = Math.min(0, ...MES.map((_, i) => neg(i))), st = passo(Math.max(mx, -mn)) || 1, topo = mx ? Math.ceil(mx / st - 1e-9) * st : st * (mn ? 0 : 1), base = Math.floor(mn / st + 1e-9) * st, H = v => v / (topo - base) * alt, z = H(-base);
   const gs = p.firstChild, n = mx || mn ? Math.round((topo - base) / st) : 0;
   while (gs.children.length > n + 1) gs.lastChild.remove(); while (gs.children.length < n + 1) gs.append(h('div', {class: 'g'}, h('span')));
-  [...gs.children].forEach((g, k) => { const v = base + k * st; g.style.bottom = z + H(v) + 'px'; g.classList.toggle('z', Math.abs(v) < 1e-9); g.firstChild.textContent = eixo(v); });
+  gs.hidden = !(mx || mn); [...gs.children].forEach((g, k) => { const v = base + k * st; g.style.bottom = z + H(v) + 'px'; g.classList.toggle('z', Math.abs(v) < 1e-9); g.firstChild.textContent = eixo(v); });
   const bandas = [...p.querySelectorAll('.band')], larg = Math.min(24, bandas[0].clientWidth * (pilha || series.length === 1 ? .62 : .36));
   bandas.forEach((b, i) => {
     const mostra = e => dica(e, MES[i] + ' ' + D.ano, series.filter(s => !pilha || s.vals[i] || series.length < 3).map(s => ({cor: s.cor, v: fmt(s.vals[i]), nome: s.nome})).concat(pilha && !series.some(s => s.vals[i]) ? [{v: '', nome: 'Sem movimento'}] : []));
@@ -92,6 +114,7 @@ function colunas(host, {series, pilha, linha, fmt = R, eixo = curto, alt = 200, 
       el.style.left = `calc(${x})`; el.style.width = larg + 'px'; el.style.background = s.cor; if (novo) { el.style.bottom = z + 'px'; el.style.transitionDelay = i * 35 + 'ms'; depois(() => { fim(); setTimeout(() => el.style.transitionDelay = '', 900); }); } else fim();
     });
   });
+  let v0 = p.querySelector('.nada'); if (!v0) p.append(v0 = h('p', {class: 'nada'}, 'O gráfico aparece quando você lançar')); v0.hidden = !!(mx || mn);
   host.querySelectorAll('.eixo span').forEach((s, i) => s.classList.toggle('s', per === i + 1));
   if (linha) {
     const s = p.querySelector('svg'), w = p.clientWidth || 300, vals = series[0].vals; s.setAttribute('viewBox', `0 0 ${w} ${alt}`);
@@ -107,70 +130,79 @@ function colunas(host, {series, pilha, linha, fmt = R, eixo = curto, alt = 200, 
 }
 const legenda = l => h('div', {class: 'leg'}, l.map(([n, c]) => h('span', null, h('i', {css: 'background:' + c}), n)));
 const cartaoG = (t, sub, cls, ...f) => h('section', {class: cls || null}, h('h2', null, t), sub && h('p', {class: 'sub'}, sub), ...f);
-const quad = (rot, id) => h('div', null, h('span', {class: 'sm mut'}, rot), h('div', {class: 'val', id}), h('span', {class: 'sm mut', id: id + 's'}));
+const quad = (rot, id, cls, vai) => h(vai ? 'button' : 'div', {class: cls || null, type: vai ? 'button' : null, 'aria-label': vai ? rot + ', abrir ' + vai : null, onclick: vai ? () => abreAba(vai) : null},  h('span', {class: 'sm mut'}, rot), h('div', {class: 'val', id}), h('span', {class: 'sm mut', id: id + 's'}));
 const abre = (rot, id) => h('div', {class: 'abre'}, h('p', {class: 'mut', id: id + 'r'}, rot), h('div', {class: 'hero', id}), h('p', {class: 'mut', id: id + 's'}));
 const poe = (s, t) => { $(s).textContent = t; };
 const heroi = v => { const e = $('#he'); e.classList.toggle('longo', real.format(v).length > 11); numero(e, v); };
 
 function itens(host, l, vazio) {
   const antes = new Set(host._k || []), tem = !!host._k, cont = {}; host._k = [];
-  host.replaceChildren(...(l.length ? l.map(x => { const b = [x.d, x.nome, x.v, x.sub].join('|'), k = b + '#' + (cont[b] = (cont[b] || 0) + 1); host._k.push(k); return h('div', {class: 'li' + (tem && !antes.has(k) && !host._troca ? ' novo' : '')}, h('time', null, ddmm(x.d)), h('div', null, h('strong', null, x.nome, x.tag && h('span', {class: 'tag'}, x.tag)), h('span', {class: 'sm mut'}, x.sub)), h('b', null, x.sinal || '', R(x.v))); }) : [h('p', {class: 'vazio'}, vazio)]));
+  host.replaceChildren(...(l.length ? l.map(x => { const b = [x.d, x.nome, x.v, x.sub].join('|'), k = b + '#' + (cont[b] = (cont[b] || 0) + 1); host._k.push(k); return h('div', {class: 'li' + (tem && !antes.has(k) && !host._troca ? ' novo' : '')}, h('time', {css: x.cor ? '--k:' + x.cor : null}, ddmm(x.d)), h('div', null, h('strong', null, x.nome, x.tag && h('span', {class: 'tag'}, x.tag)), h('span', {class: 'sm mut'}, x.sub)), h('b', null, x.sinal || '', R(x.v))); }) : [h('p', {class: 'vazio'}, vazio)]));
 }
 
 // ---------- telas ----------
 const telas = {
   resumo: {
     monta: () => [abre('Saldo', 'he'),
-      h('div', {class: 'trio larga'}, quad('Entrou', 'q1'), quad('Saiu da conta', 'q2'), quad('Sobrou', 'q3'), quad('Investido da renda', 'q4')),
-      partes.es = cartaoG('Entradas e saídas', 'Dinheiro que passou pela conta em cada mês.', '', legenda([['Entradas', 'var(--in)'], ['Saídas', 'var(--out)']])),
-      partes.sd = cartaoG('Saldo no fim do mês', 'Como o seu dinheiro evolui no ano.', ''),
-      h('section', null, h('h2', null, 'Faturas dos cartões'), partes.ft = h('div')),
-      h('section', null, h('h2', null, 'De onde veio a renda'), partes.rd = h('div', {class: 'rank renda'}), partes.rv = h('p', {class: 'vazio'}))],
+      h('div', {class: 'trio larga'}, quad('Entrou', 'q1', 'qe'), quad('Saiu', 'q2', 'qs', 'gastos'), quad('Sobrou', 'q3', 'qb'), quad('Guardou', 'q4', 'qi', 'investimentos')),
+      partes.pfs = h('section', null, h('h2', null, 'Para onde foi o que entrou'), h('div', {class: 'lado'}, partes.pf = h('div'), partes.pl = h('div', {class: 'itens'})), partes.pn = h('p', {class: 'sub'})),
+      h('section', null, h('h2', null, 'De onde veio o dinheiro'), partes.rp = h('div'), partes.rd = h('div', {class: 'rank'})),
+      partes.es = cartaoG('Entrou e saiu, mês a mês', 'Toque em um mês para ver os valores.', '', legenda([['Entrou', 'var(--in)'], ['Saiu', 'var(--out)']])),
+      partes.sd = cartaoG('Seu saldo ao longo do ano', 'Quanto você tinha no fim de cada mês.', ''),
+      h('section', {class: 'larga'}, h('h2', null, 'Faturas dos cartões'), partes.ft = h('div'))],
     muda() {
       const is = idx(per), ult = Math.max(hoje(), 1 + D.meses.reduce((u, m, i) => m.entradas.length + m.saidas.length ? i : u, 0)), m = D.meses[(per || ult) - 1], e = renda(is), s = soma(is, i => D.meses[i].saida), tx = taxa(is);
       poe('#her', per ? 'Saldo no fim de ' + MESES[per - 1] : 'Saldo atual'); heroi(m.saldo);
       const ap = soma(is, i => D.meses[i].aPagar), ar = soma(is, i => D.meses[i].aReceber);
       poe('#hes', ap || ar ? [ap && `${R(ap)} a pagar`, ar && `${R(ar)} a receber`].filter(Boolean).join(' · ') : 'Nada pendente ' + quando());
-      numero($('#q1'), e); numero($('#q2'), s); numero($('#q3'), e - s); numero($('#q4'), tx, pct);
-      poe('#q3s', e ? pct((e - s) / e * 100) + ' da renda' : ''); poe('#q4s', R(soma(is, i => mov(i, DEP))) + ' depositados');
-      colunas(partes.es, {series: [{nome: 'Entradas', cor: 'var(--in)', vals: D.meses.map(x => x.entrada)}, {nome: 'Saídas', cor: 'var(--out)', vals: D.meses.map(x => x.saida)}]});
-      colunas(partes.sd, {linha: true, ate: ult, series: [{nome: 'Saldo', cor: 'var(--acc)', vals: D.meses.map(x => x.saldo)}]});
+      numero($('#q1'), e); numero($('#q2'), s); numero($('#q3'), e - s); numero($('#q4'), soma(is, i => mov(i, DEP)));
+      poe('#q3s', e ? pct((e - s) / e * 100) + ' da renda' : ''); poe('#q4s', tx === null ? 'nos cofrinhos' : pct(tx) + ' da renda');
+      poe('#q1s', plural(soma(is, i => D.meses[i].entradas.length), 'entrada', 'entradas')); poe('#q2s', e ? pct(s / e * 100) + ' da renda' : 'da conta');
+      const dp = soma(is, i => mov(i, DEP)), lv = Math.round((e - s - dp) * 100) / 100, fc = {'Gastou': ['var(--out)', s], 'Guardou nos cofrinhos': ['var(--s7)', dp], 'Ficou livre': ['var(--in)', Math.max(0, lv)]};
+      pizza(partes.pf, e ? Object.fromEntries(Object.entries(fc).map(([n, x]) => [n, x[1]])) : {}, {cor: n => fc[n] ? fc[n][0] : CINZA, ordem: true, meio: {v: e, f: v => oculto ? 'R$ ••' : 'R$ ' + Math.round(v).toLocaleString('pt-BR')}, rot: 'entrou'});
+      partes.pl.replaceChildren(...Object.entries(fc).map(([n, [c, v]]) => h('div', null, h('i', {css: 'background:' + c}), h('span', null, n), h('b', null, R(v)), h('small', null, e ? pct(v / e * 100) : ''))));
+      partes.pn.textContent = e && lv < 0 ? `Gastos e cofrinhos passaram do que entrou em ${R(-lv)}.` : '';
+      colunas(partes.es, {series: [{nome: 'Entrou', cor: 'var(--in)', vals: D.meses.map(x => x.entrada)}, {nome: 'Saiu', cor: 'var(--out)', vals: D.meses.map(x => x.saida)}]});
+      colunas(partes.sd, {linha: true, ate: ult, series: [{nome: 'Saldo', cor: 'var(--s1)', vals: D.meses.map(x => x.saldo)}]});
       const k = (per || ult) - 1, f = [[MESES[k], m.fatura]]; f.push([k < 11 ? MESES[k + 1] : 'janeiro de ' + (D.ano + 1), m.proxima]);
       partes.ft.replaceChildren(...f.map(([n, v]) => h('div', {class: 'li', css: 'grid-template-columns:minmax(0,1fr) auto'}, h('div', null, h('strong', null, 'Fatura de ' + n), h('span', {class: 'sm mut'}, m.entrada ? `${pct(v / m.entrada * 100)} do que entrou em ${MESES[k]}` : 'Sem entradas em ' + MESES[k])), h('b', null, R(v)))));
-      const r = {}; D.rendas.forEach(c => r[c] = 0); is.forEach(i => D.meses[i].entradas.forEach(l => { if (!/^a receber$/i.test(l[3])) r[l[1]] = (r[l[1]] || 0) + l[4]; }));
-      ranking(partes.rd, r, 'var(--in)'); partes.rv.textContent = e ? '' : 'Nenhuma entrada ' + quando() + '.'; partes.rv.hidden = !!e;
+      const fontes = q => junta(q.flatMap(i => D.meses[i].entradas).filter(l => !/^a receber$/i.test(l[3])), l => l[1], l => l[4]), rd = fontes(is), rc = cores(fontes(idx(0)), rd);
+      pizza(partes.rp, rd, {cor: rc, rot: 'entrou ' + quando()}); ranking(partes.rd, rd, rc);
     }
   },
   gastos: {
     monta: () => [abre('Gastos', 'he'),
       h('div', {class: 'larga'}, h('div', {class: 'seg', role: 'group', 'aria-label': 'Origem do gasto', css: 'margin:0'}, [['tudo', 'Tudo'], ['conta', 'Conta'], ['cartao', 'Cartão']].map(([k, n]) => h('button', {type: 'button', 'data-m': k, onclick() { modo = k; catSel = null; todos = false; troca(); }}, n)))),
-      h('section', null, h('h2', null, 'Por classificação'), h('p', {class: 'sub'}, 'Toque em uma para ver só os lançamentos dela.'), partes.rk = h('div', {class: 'rank'}), partes.rz = h('div', {class: 'zero'})),
-      h('div', {css: 'display:grid;gap:inherit;align-content:start'}, partes.gm = cartaoG('Mês a mês', ' ', ''), h('section', null, h('h2', null, 'Por onde saiu'), partes.via = h('div', {class: 'rank'}))),
+      h('section', null, h('h2', null, 'Com o que você gastou'), h('p', {class: 'sub'}, 'Toque em uma cor ou em um nome para ver os lançamentos.'), partes.pz = h('div'), partes.ir = h('button', {type: 'button', class: 'mais', onclick: () => partes.lt.parentNode.scrollIntoView({behavior: calmo ? 'auto' : 'smooth'})}), partes.rk = h('div', {class: 'rank'}), partes.rz = h('div', {class: 'zero'})),
+      h('div', {css: 'display:grid;gap:inherit;align-content:start'}, partes.gm = cartaoG('Gastos mês a mês', ' ', ''), h('section', null, h('h2', null, 'Conta ou cartão'), partes.vp = h('div'), partes.via = h('div', {class: 'rank'}))),
       h('section', {class: 'larga'}, partes.lt = h('h2'), partes.li = h('div'), partes.lm = h('button', {type: 'button', class: 'mais', onclick() { todos = true; troca(); }}))],
     muda() {
       const is = idx(per), l = is.flatMap(i => gastos(i)), pg = l.filter(x => !x.pend), t = soma(pg, x => x.v), cats = {}, vias = {};
       document.querySelectorAll('[data-m]').forEach(b => b.setAttribute('aria-pressed', b.dataset.m === modo));
       poe('#her', 'Gastos ' + quando()); heroi(t);
       const ft = soma(is, i => soma(gastos(i, 'conta').filter(x => x.fatura && !x.pend), x => x.v)), e = renda(is);
-      poe('#hes', modo === 'tudo' ? (ft ? `Soma conta e compras no cartão. ${R(ft)} em pagamento de fatura ficam fora, para não contar duas vezes.` : 'Soma o que saiu da conta e as compras no cartão.') : modo === 'conta' ? 'Pix, débito, boletos e pagamento das faturas.' : 'Compras no crédito, pelo mês em que foram lançadas.');
+      poe('#hes', modo === 'tudo' ? (ft ? `Conta + compras no cartão. O pagamento da fatura (${R(ft)}) não entra, para não contar duas vezes.` : 'Conta + compras no cartão.') : modo === 'conta' ? 'Pix, débito, boletos e pagamento das faturas.' : 'Compras no crédito, pelo mês em que foram lançadas.');
       D.gastos.forEach(c => cats[c] = 0); pg.forEach(x => { cats[x.cat] = (cats[x.cat] || 0) + x.v; vias[x.via] = (vias[x.via] || 0) + x.v; });
-      ranking(partes.rk, cats, 'var(--out)', c => { catSel = catSel === c ? null : c; todos = false; troca(); });
+      const cc = cores(junta(idx(0).flatMap(i => pagos(i)), x => x.cat, x => x.v), cats), toca = c => { catSel = catSel === c ? null : c; todos = false; troca(); }, vs = catSel && cats[catSel];
+      pizza(partes.pz, cats, {cor: cc, sel: catSel, clique: toca, meio: {v: vs || t, f: v => oculto ? 'R$ ••' : 'R$ ' + Math.round(v).toLocaleString('pt-BR')}, rot: catSel ? `${catSel} (${pct((vs || 0) / (t || 1) * 100)})` : 'gastou ' + quando()});
+      ranking(partes.rk, cats, cc, toca);
       const z = Object.keys(cats).filter(c => !cats[c]); partes.rz.replaceChildren(...(z.length ? [h('p', {class: 'sm mut', css: 'width:100%'}, 'Sem gasto ' + quando()), ...z.map(c => h('span', null, c))] : []));
-      ranking(partes.via, vias, 'var(--out)'); partes.via.parentNode.hidden = !t;
+      const vc = cores(junta(idx(0).flatMap(i => pagos(i)), x => x.via, x => x.v), vias); pizza(partes.vp, vias, {cor: vc, rot: 'no total'}); ranking(partes.via, vias, vc); partes.via.parentNode.hidden = !t;
       partes.gm.querySelector('.sub').textContent = catSel || 'Todas as classificações';
-      colunas(partes.gm, {series: [{nome: 'Gastos', cor: 'var(--out)', vals: D.meses.map((_, i) => soma(pagos(i).filter(x => !catSel || x.cat === catSel), x => x.v))}]});
+      colunas(partes.gm, {series: [{nome: 'Gastos', cor: catSel ? (cc(catSel) === CINZA ? 'var(--out)' : cc(catSel)) : 'var(--out)', vals: D.meses.map((_, i) => soma(pagos(i).filter(x => !catSel || x.cat === catSel), x => x.v))}]});
       const v = l.filter(x => !catSel || x.cat === catSel).sort((a, b) => b.d.localeCompare(a.d)), n = todos ? v.length : 15;
+      partes.ir.hidden = !catSel; partes.ir.textContent = v.length === 1 ? 'Ver o lançamento' : `Ver os ${v.length} lançamentos`;
       partes.lt.textContent = catSel ? 'Lançamentos de ' + catSel : 'Lançamentos';
-      itens(partes.li, v.slice(0, n).map(x => ({d: x.d, nome: x.nome || x.desc || x.cat, sub: [x.cat, x.via, x.parc && 'parcela ' + x.parc].filter(Boolean).join(' · '), v: x.v, tag: x.pend && 'a pagar'})), 'Nenhum gasto lançado ' + quando() + '.');
+      itens(partes.li, v.slice(0, n).map(x => ({d: x.d, nome: x.nome || x.desc || x.cat, sub: [x.cat, x.via, x.parc && 'parcela ' + x.parc].filter(Boolean).join(' · '), v: x.v, cor: cc(x.cat), tag: x.pend && 'a pagar'})), 'Nenhum gasto lançado ' + quando() + '.');
       partes.lm.hidden = v.length <= n; partes.lm.textContent = `Mostrar todos os ${v.length}`;
     }
   },
   investimentos: {
     monta: () => [abre('Total', 'he'),
-      h('section', {class: 'larga'}, h('h2', null, 'Seus cofrinhos'), h('p', {class: 'sub'}, 'O nível mostra a parte de cada um no total guardado.'), partes.pt = h('div', {class: 'potes'}, D.cofrinhos.map((c, k) => pote(c, k)))),
-      h('section', null, h('h2', null, 'Quanto da renda foi investido'), h('div', {class: 'aro'}, h('div', null, partes.aro = aro(), h('div', {class: 'pc', id: 'pc'})), h('p', {id: 'pct'}))),
-      partes.tx = cartaoG('Porcentagem investida por mês', 'Depósitos nos cofrinhos divididos pelo que entrou.', ''),
-      h('div', {class: 'trio larga'}, quad('Depositado', 'i1'), quad('Retirado', 'i2'), quad('Rendimento', 'i3'), quad('Resultado', 'i4')),
+      h('section', {class: 'larga'}, h('h2', null, 'Seus cofrinhos'), h('p', {class: 'sub'}, 'Eles enchem quando você deposita e esvaziam quando você retira.'), partes.pt = h('div', {class: 'potes'}, D.cofrinhos.map((c, k) => pote(c, k)))),
+      h('section', null, h('h2', null, 'Quanto da renda você guardou'), h('div', {class: 'aro'}, h('div', null, partes.aro = aro(), h('div', {class: 'pc', id: 'pc'})), h('p', {id: 'pct'}))),
+      partes.tx = cartaoG('% da renda guardada por mês', 'Depósitos nos cofrinhos ÷ o que entrou.', ''),
+      h('div', {class: 'trio larga'}, quad('Depositou', 'i1', 'qe'), quad('Retirou', 'i2', 'qs'), quad('Rendeu', 'i3', 'qi'), quad('Resultado', 'i4', 'qb')),
       partes.dr = cartaoG('Depósitos e retiradas', 'Para cima entra, para baixo sai.', '', legenda(D.cofrinhos.map((c, k) => [c.nome, `var(--c${k})`]))),
       partes.ev = cartaoG('Guardado no fim de cada mês', 'Saldo somado dos cofrinhos.', '', legenda(D.cofrinhos.map((c, k) => [c.nome, `var(--c${k})`]))),
       h('section', {class: 'larga'}, h('h2', null, 'Resumo por cofrinho'), partes.tb = h('div', {class: 'tb', css: 'margin-top:10px'})),
@@ -184,22 +216,22 @@ const telas = {
         const sobe = () => { p.querySelector('.agua').style.transform = `translateY(${q ? 96 - q * 88 : 105}%)`; }; ant === undefined ? depois(sobe) : sobe();
         if (ant !== undefined && ant !== v && !partes._troca) { p.classList.remove('sobe', 'desce', 'mexe'); void p.offsetWidth; p.classList.add('mexe', v > ant ? 'sobe' : 'desce'); setTimeout(() => p.classList.remove('sobe', 'desce', 'mexe'), 3000); }
       });
-      numero($('#pc'), tx, pct); anima(partes.aro, [Math.min(100, tx || 0)], x => partes.aro.lastChild.setAttribute('stroke-dasharray', `${x[0]} 100`));
+      numero($('#pc'), tx, pct); const ar = partes.aro; anima(ar, [Math.min(100, tx || 0)], x => ar.lastChild.setAttribute('stroke-dasharray', `${x[0]} 100`));
       poe('#pct', e ? `De ${R(e)} que entraram ${quando()}, ${R(dep)} foram para os cofrinhos.${ret ? ` Descontando as retiradas, ficaram ${R(dep - ret)} (${pct((dep - ret) / e * 100)}).` : ''}` : `Sem entradas lançadas ${quando()}, então ainda não dá para calcular.`);
-      colunas(partes.tx, {fmt: pct, eixo: v => v + '%', alt: 150, series: [{nome: 'Investido', cor: 'var(--acc)', vals: D.meses.map((_, i) => taxa([i]) || 0)}]});
+      colunas(partes.tx, {fmt: pct, eixo: v => v + '%', alt: 150, series: [{nome: 'Investido', cor: 'var(--s7)', vals: D.meses.map((_, i) => taxa([i]) || 0)}]});
       numero($('#i1'), dep); numero($('#i2'), ret); numero($('#i3'), ren); numero($('#i4'), dep - ret + ren);
-      if (per > 1) { const df = dep - ret + ren - liquido(per - 2); poe('#i4s', df ? `${R(Math.abs(df))} ${df > 0 ? 'a mais' : 'a menos'} que em ${MESES[per - 2]}` : 'Igual a ' + MESES[per - 2]); } else poe('#i4s', 'depósitos − retiradas + rendimento');
+      if (per > 1) { const df = dep - ret + ren - liquido(per - 2); poe('#i4s', df ? `${R(Math.abs(df))} ${df > 0 ? 'a mais' : 'a menos'} que em ${MESES[per - 2]}` : 'Igual a ' + MESES[per - 2]); } else poe('#i4s', 'depositou − retirou + rendeu');
       const cs = D.cofrinhos;
       colunas(partes.dr, {pilha: true, series: [...cs.map((c, k) => ({nome: c.nome + ', depósito', cor: `var(--c${k})`, vals: D.meses.map((_, i) => mov(i, DEP, c.nome))})), ...cs.map((c, k) => ({nome: c.nome + ', retirada', cor: `var(--c${k})`, vals: D.meses.map((_, i) => -mov(i, RET, c.nome))}))]});
       const lim = Math.max(hoje(), 1 + D.lancamentos.reduce((u, l) => +l[0].slice(0, 4) === D.ano ? Math.max(u, +l[0].slice(5, 7) - 1) : u, 0));
       colunas(partes.ev, {pilha: true, series: cs.map((c, k) => ({nome: c.nome, cor: `var(--c${k})`, vals: D.meses.map((_, i) => i < lim ? saldoCof(c, i + 1) : 0)}))});
       const lin = cs.map((c, k) => [c.nome, per ? saldoCof(c, per - 1) : c.inicial, soma(is, i => mov(i, DEP, c.nome)), soma(is, i => mov(i, RET, c.nome)), soma(is, i => mov(i, REN, c.nome)), sal[k]]); lin.push(['Total', ...[1, 2, 3, 4, 5].map(j => soma(lin, x => x[j]))]);
       partes.tb.replaceChildren(h('table', null, h('thead', null, h('tr', null, ['Cofrinho', 'Começo', 'Depósitos', 'Retiradas', 'Rendimento', 'Saldo'].map(c => h('th', {scope: 'col'}, c)))), h('tbody', null, lin.map(l => h('tr', null, l.map((c, j) => h(j ? 'td' : 'th', j ? null : {scope: 'row'}, j ? R(c) : c)))))));
-      itens(partes.mv, D.lancamentos.filter(l => is.some(i => noMes(l, i))).map((l, k) => ({l, k})).sort((a, b) => b.l[0].localeCompare(a.l[0]) || b.k - a.k).map(({l}) => ({d: l[0], nome: l[1], sub: [l[2] === RET ? 'Retirada' : l[2], l[4]].filter(Boolean).join(' · '), v: l[3], sinal: l[2] === RET ? '− ' : '+ '})), 'Nenhuma movimentação ' + quando() + '.');
+      itens(partes.mv, D.lancamentos.filter(l => is.some(i => noMes(l, i))).map((l, k) => ({l, k})).sort((a, b) => b.l[0].localeCompare(a.l[0]) || b.k - a.k).map(({l}) => ({d: l[0], nome: l[1], cor: `var(--c${D.cofrinhos.findIndex(c => c.nome === l[1])})`, sub: [l[2] === RET ? 'Retirada' : l[2], l[4]].filter(Boolean).join(' · '), v: l[3], sinal: l[2] === RET ? '− ' : '+ '})), 'Nenhuma movimentação ' + quando() + '.');
     }
   }
 };
-function aro() { const s = svg('svg', {viewBox: '0 0 42 42', 'aria-hidden': 'true'}); s.append(svg('circle', {cx: 21, cy: 21, r: 15.915, style: 'stroke:var(--soft);stroke-width:4'}), svg('circle', {cx: 21, cy: 21, r: 15.915, 'stroke-dasharray': '0 100', transform: 'rotate(-90 21 21)', style: 'stroke:var(--acc);stroke-width:4'})); return s; }
+function aro() { const s = svg('svg', {viewBox: '0 0 42 42', 'aria-hidden': 'true'}); s.append(svg('circle', {cx: 21, cy: 21, r: 15.915, style: 'stroke:var(--soft);stroke-width:5'}), svg('circle', {cx: 21, cy: 21, r: 15.915, 'stroke-dasharray': '0 100', transform: 'rotate(-90 21 21)', style: 'stroke:var(--s7);stroke-width:5'})); return s; }
 function pote(c, k) {
   const o = svg('svg', {viewBox: '0 0 200 10', preserveAspectRatio: 'none', 'aria-hidden': 'true'}); o.append(svg('path', {d: 'M0 5Q12.5 0 25 5T50 5T75 5T100 5T125 5T150 5T175 5T200 5V10H0Z'}));
   return h('div', {class: 'pote', css: `--k:var(--c${k})`}, h('div', {class: 'vidro', 'aria-hidden': 'true'}, h('div', {class: 'den'}, h('div', {class: 'agua'}, o)), h('div', {class: 'gota'})), h('div', {class: 'nome'}, c.nome), h('div', {class: 'val'}), h('div', {class: 'sm mut fr'}));
@@ -210,8 +242,8 @@ function ranking(host, obj, cor, clique) {
   for (const k in el) if (!l.some(x => x[0] === k)) { el[k].remove(); delete el[k]; }
   l.forEach(([n, v], i) => {
     let e = el[n]; const novo = !e;
-    if (novo) { e = el[n] = h(clique ? 'button' : 'div', {class: 'rk', type: clique ? 'button' : null, onclick: clique ? () => clique(n) : null}, h('span', null, h('em', null, n), h('b'), h('small')), h('u', {css: 'background:' + cor})); e.style.transform = `translateY(${i * 56}px)`; host.append(e); }
-    if (clique) e.setAttribute('aria-pressed', catSel === n);
+    if (novo) { e = el[n] = h(clique ? 'button' : 'div', {class: 'rk', type: clique ? 'button' : null, onclick: clique ? () => clique(n) : null}, h('span', null, h('i'), h('em', null, n), h('b'), h('small')), h('u')); e.style.transform = `translateY(${i * 56}px)`; host.append(e); }
+    e.style.setProperty('--k', typeof cor === 'function' ? cor(n) : cor); if (clique) e.setAttribute('aria-pressed', catSel === n);
     numero(e.querySelector('b'), v); e.querySelector('small').textContent = pct(v / t * 100);
     const f = () => { e.style.transform = `translateY(${i * 56}px)`; e.querySelector('u').style.width = Math.max(1, v / mx * 100) + '%'; }; novo ? depois(f) : f();
   });
@@ -224,7 +256,7 @@ function monta() { partes = {}; $('#app').replaceChildren(...telas[vista].monta(
 // troca: mudou o filtro. muda: chegaram dados novos (aí os cofrinhos pingam).
 function troca() { partes._troca = true; for (const k of ['li', 'mv']) if (partes[k]) partes[k]._troca = true; telas[vista].muda(); partes._troca = false; for (const k of ['li', 'mv']) if (partes[k]) partes[k]._troca = false; }
 function cabeca() {
-  poe('#ano', D.ano); $('#meses').replaceChildren(...['Ano', ...MES].map((m, i) => h('button', {type: 'button', 'aria-pressed': per === i, onclick() { per = i; todos = false; cabeca(); troca(); }}, m)));
+  poe('#ano', D.ano); $('#meses').replaceChildren(...['Ano', ...MES].map((m, i) => h('button', {type: 'button', 'aria-pressed': per === i, onclick() { per = i; todos = false; catSel = null; cabeca(); troca(); }}, m)));
   const at = $('#meses [aria-pressed=true]'); $('#meses').scrollTo({left: at.offsetLeft - $('#meses').clientWidth / 2 + at.offsetWidth / 2, behavior: calmo ? 'auto' : 'smooth'});
   $('#olho').setAttribute('aria-pressed', oculto);
   const c = $('#conexao'); c.className = 'con ' + (exemplo ? '' : estado); c.lastChild.textContent = exemplo ? 'Exemplo' : estado === 'busy' && !hora ? 'Lendo…' : estado === 'off' ? 'Sem conexão' : hora; c.setAttribute('aria-label', 'Conexão com a planilha: ' + c.lastChild.textContent);
@@ -232,10 +264,11 @@ function cabeca() {
 const vazia = d => !d.lancamentos.length && !d.cofrinhos.some(c => c.inicial) && !d.meses.some(m => m.entradas.length || m.saidas.length || m.cartao.length || m.inicial);
 function aviso() {
   const a = $('#aviso'); a.hidden = !exemplo && !vazia(D); if (a.hidden) return;
-  if (!exemplo) return a.replaceChildren(h('p', null, h('strong', null, 'Planilha ligada, ainda sem lançamentos. '), h('span', {class: 'mut'}, 'O painel se preenche sozinho quando você lançar.')));
+  if (!exemplo) return a.replaceChildren(h('p', null, h('strong', null, 'Planilha ligada, ainda sem lançamentos. '), h('span', {class: 'mut'}, 'O painel se preenche sozinho quando você lançar.')), h('div', null, h('button', {type: 'button', class: 'forte', onclick() { exemplo = true; inicio(DEMO()); }}, 'Ver como fica com dados')));
 
-  a.replaceChildren(h('p', null, h('strong', null, 'Dados de exemplo. '), h('span', {class: 'mut'}, 'Estes números são inventados. Ligue a planilha para ver os seus.')), h('div', null, h('button', {type: 'button', class: 'forte', onclick: abreDlg}, 'Ligar planilha'), h('button', {type: 'button', onclick: () => simula(DEP)}, 'Simular depósito'), h('button', {type: 'button', onclick: () => simula(RET)}, 'Simular retirada')));
+  a.replaceChildren(h('p', null, h('strong', null, 'Dados de exemplo. '), h('span', {class: 'mut'}, url ? 'Estes números são inventados.' : 'Estes números são inventados. Ligue a planilha para ver os seus.')), h('div', null, h('button', {type: 'button', class: 'forte', onclick: url ? voltar : abreDlg}, url ? 'Voltar para a minha' : 'Ligar planilha'), h('button', {type: 'button', onclick: () => simula(DEP)}, 'Simular depósito'), h('button', {type: 'button', onclick: () => simula(RET)}, 'Simular retirada')));
 }
+function voltar() { exemplo = false; let d = null; try { d = JSON.parse(guarda.get('dados')); } catch {} if (!d) return location.reload(); inicio(d); atualiza(); }
 const toast = t => { const e = h('div', null, t); $('#toasts').append(e); setTimeout(() => e.remove(), 4500); };
 function recebe(n, avisa) {
   const velho = D; D = n;
@@ -261,13 +294,13 @@ async function busca(u) {
 }
 const agora = () => new Date().toLocaleTimeString('pt-BR', {hour: '2-digit', minute: '2-digit'});
 async function atualiza() {
-  if (exemplo || lendo || document.hidden) return; lendo = true; const u = url, anterior = JSON.stringify(D); estado = 'busy'; cabecaCon();
-  try { const n = await busca(u); if (u !== url) return; estado = 'on'; hora = agora(); const s = JSON.stringify(n); guarda.set('hora', hora); if (s !== anterior) { guarda.set('dados', s); recebe(n, true); } }
+  if (exemplo || lendo || document.hidden) return; lendo = true; const u = url, anterior = guarda.get('dados'); estado = 'busy'; cabecaCon();
+  try { const n = await busca(u); if (u !== url || exemplo) return; estado = 'on'; hora = agora(); const s = JSON.stringify(n); guarda.set('hora', hora); if (s !== anterior) { guarda.set('dados', s); recebe(n, true); } }
   catch (x) { estado = 'off'; if (x.msg) toast(x.msg); } finally { lendo = false; cabecaCon(); }
 }
 function cabecaCon() { const c = $('#conexao'); if (exemplo) return; c.className = 'con ' + estado; c.lastChild.textContent = estado === 'off' ? 'Sem conexão' : hora || 'Lendo…'; }
 setInterval(atualiza, 30000); addEventListener('visibilitychange', atualiza); addEventListener('online', atualiza);
-function abreDlg() { $('#err').textContent = ''; $('#url').value = ''; $('#sair').hidden = exemplo; $('#dt').textContent = exemplo ? 'Ligar minha planilha' : 'Planilha ligada'; $('#dlg').showModal(); }
+function abreDlg() { $('#err').textContent = ''; $('#url').value = ''; $('#sair').hidden = !url; $('#dt').textContent = !url ? 'Ligar minha planilha' : 'Planilha ligada'; $('#dlg').showModal(); }
 $('#conexao').onclick = abreDlg; $('#fechar').onclick = () => $('#dlg').close();
 $('#sair').onclick = () => { for (const k of ['url', 'dados', 'hora']) guarda.set(k, null); url = null; exemplo = true; hora = ''; $('#dlg').close(); inicio(DEMO()); };
 $('#fcon').onsubmit = async e => {
@@ -279,7 +312,8 @@ $('#fcon').onsubmit = async e => {
   finally { b.disabled = false; b.textContent = 'Ligar'; }
 };
 $('#olho').onclick = () => { oculto = !oculto; guarda.set('oculto', oculto ? '1' : '0'); cabeca(); troca(); };
-document.querySelectorAll('#abas button').forEach(b => b.onclick = () => { vista = b.dataset.v; catSel = null; todos = false; guarda.set('vista', vista); monta(); scrollTo(0, 0); });
+function abreAba(v) { vista = v; catSel = null; todos = false; guarda.set('vista', v); monta(); scrollTo(0, 0); }
+document.querySelectorAll('#abas button').forEach(b => b.onclick = () => abreAba(b.dataset.v));
 let larg = innerWidth; addEventListener('resize', () => { if (innerWidth !== larg) { larg = innerWidth; troca(); } });
 
 // ---------- exemplo (números inventados) ----------
