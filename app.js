@@ -229,8 +229,11 @@ function cabeca() {
   $('#olho').setAttribute('aria-pressed', oculto);
   const c = $('#conexao'); c.className = 'con ' + (exemplo ? '' : estado); c.lastChild.textContent = exemplo ? 'Exemplo' : estado === 'busy' && !hora ? 'Lendo…' : estado === 'off' ? 'Sem conexão' : hora; c.setAttribute('aria-label', 'Conexão com a planilha: ' + c.lastChild.textContent);
 }
+const vazia = d => !d.lancamentos.length && !d.cofrinhos.some(c => c.inicial) && !d.meses.some(m => m.entradas.length || m.saidas.length || m.cartao.length || m.inicial);
 function aviso() {
-  const a = $('#aviso'); a.hidden = !exemplo; if (!exemplo) return;
+  const a = $('#aviso'); a.hidden = !exemplo && !vazia(D); if (a.hidden) return;
+  if (!exemplo) return a.replaceChildren(h('p', null, h('strong', null, 'Planilha ligada, ainda sem lançamentos. '), h('span', {class: 'mut'}, 'O painel se preenche sozinho quando você lançar.')));
+
   a.replaceChildren(h('p', null, h('strong', null, 'Dados de exemplo. '), h('span', {class: 'mut'}, 'Estes números são inventados. Ligue a planilha para ver os seus.')), h('div', null, h('button', {type: 'button', class: 'forte', onclick: abreDlg}, 'Ligar planilha'), h('button', {type: 'button', onclick: () => simula(DEP)}, 'Simular depósito'), h('button', {type: 'button', onclick: () => simula(RET)}, 'Simular retirada')));
 }
 const toast = t => { const e = h('div', null, t); $('#toasts').append(e); setTimeout(() => e.remove(), 4500); };
@@ -241,7 +244,7 @@ function recebe(n, avisa) {
     const nv = n.lancamentos.filter(l => { const k = l.join('|'); return c[k] ? (c[k]--, false) : true; });
     nv.length > 3 ? toast(nv.length + ' movimentações novas') : nv.forEach(l => toast(`${l[2] === RET ? 'Retirada' : l[2]} de ${R(l[3])} em ${l[1]}`));
   }
-  cabeca(); partes.pt && partes.pt.children.length !== D.cofrinhos.length ? monta() : telas[vista].muda();
+  aviso(); cabeca(); partes.pt && partes.pt.children.length !== D.cofrinhos.length ? monta() : telas[vista].muda();
 }
 function simula(tipo) {
   if (vista !== 'investimentos') { vista = 'investimentos'; monta(); }
