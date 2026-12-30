@@ -27,14 +27,14 @@ const quando = () => per ? 'em ' + MESES[per - 1] : 'em ' + D.ano;
 const noMes = (l, i) => l[0] === '' ? false : +l[0].slice(0, 4) === D.ano && +l[0].slice(5, 7) === i + 1;
 // Gastos de um mês. "tudo" troca o pagamento da fatura pelas compras do cartão, para nada contar duas vezes.
 function gastos(i, m = modo) {
-  const M = D.meses[i], conta = M.saidas.map(l => ({d: l[0], cat: l[1], nome: l[2], desc: l[3], v: l[4], parc: l[5], via: 'Conta', pend: /^a pagar$/i.test(l[3]), fatura: D.cartoes.includes(l[2])}));
+  const M = D.meses[i], conta = M.saidas.map(l => ({d: l[0], cat: l[1], nome: l[2], desc: l[3], v: l[4], parc: l[5], via: 'Conta', pend: /^a pagar$/i.test(l[3]), fatura: D.cartoes.includes(l[2]) || /^fatura minha/i.test(l[1])}));
   const cartao = M.cartao.map(l => ({d: l[0], cat: l[3], nome: l[1], desc: l[4], v: l[5], parc: l[6], via: l[2] || 'Cartão'}));
   return m === 'conta' ? conta : m === 'cartao' ? cartao : [...conta.filter(x => !x.fatura), ...cartao];
 }
 const pagos = (i, m) => gastos(i, m).filter(x => !x.pend);
 const totalGasto = (i, m) => soma(pagos(i, m), x => x.v);
 const mov = (i, tipo, cof) => soma(D.lancamentos.filter(l => l[2] === tipo && (!cof || l[1] === cof) && noMes(l, i)), l => l[3]);
-const DEP = 'Depósito', RET = 'Resgate', REN = 'Rendimento';
+const DEP = 'Depósito', RET = 'Retirada', REN = 'Rendimento';
 const liquido = (i, cof) => mov(i, DEP, cof) - mov(i, RET, cof) + mov(i, REN, cof);
 const saldoCof = (c, ate) => { let s = c.inicial; for (let i = 0; i < ate; i++) s += liquido(i, c.nome); return Math.round(s * 100) / 100; };
 const fim = () => per || 12;
@@ -227,7 +227,7 @@ const telas = {
       colunas(partes.ev, {pilha: true, series: cs.map((c, k) => ({nome: c.nome, cor: `var(--c${k})`, vals: D.meses.map((_, i) => i < lim ? saldoCof(c, i + 1) : 0)}))});
       const lin = cs.map((c, k) => [c.nome, per ? saldoCof(c, per - 1) : c.inicial, soma(is, i => mov(i, DEP, c.nome)), soma(is, i => mov(i, RET, c.nome)), soma(is, i => mov(i, REN, c.nome)), sal[k]]); lin.push(['Total', ...[1, 2, 3, 4, 5].map(j => soma(lin, x => x[j]))]);
       partes.tb.replaceChildren(h('table', null, h('thead', null, h('tr', null, ['Cofrinho', 'Começo', 'Depósitos', 'Retiradas', 'Rendimento', 'Saldo'].map(c => h('th', {scope: 'col'}, c)))), h('tbody', null, lin.map(l => h('tr', null, l.map((c, j) => h(j ? 'td' : 'th', j ? null : {scope: 'row'}, j ? R(c) : c)))))));
-      itens(partes.mv, D.lancamentos.filter(l => is.some(i => noMes(l, i))).map((l, k) => ({l, k})).sort((a, b) => b.l[0].localeCompare(a.l[0]) || b.k - a.k).map(({l}) => ({d: l[0], nome: l[1], cor: `var(--c${D.cofrinhos.findIndex(c => c.nome === l[1])})`, sub: [l[2] === RET ? 'Retirada' : l[2], l[4]].filter(Boolean).join(' · '), v: l[3], sinal: l[2] === RET ? '− ' : '+ '})), 'Nenhuma movimentação ' + quando() + '.');
+      itens(partes.mv, D.lancamentos.filter(l => is.some(i => noMes(l, i))).map((l, k) => ({l, k})).sort((a, b) => b.l[0].localeCompare(a.l[0]) || b.k - a.k).map(({l}) => ({d: l[0], nome: l[1], cor: `var(--c${D.cofrinhos.findIndex(c => c.nome === l[1])})`, sub: [l[2], l[4]].filter(Boolean).join(' · '), v: l[3], sinal: l[2] === RET ? '− ' : '+ '})), 'Nenhuma movimentação ' + quando() + '.');
     }
   }
 };
@@ -252,7 +252,7 @@ function ranking(host, obj, cor, clique) {
 }
 
 // ---------- desenho ----------
-function monta() { partes = {}; $('#app').replaceChildren(...telas[vista].monta()); document.querySelectorAll('#abas button').forEach(b => b.dataset.v === vista ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')); semDica(); troca(); }
+function monta() { partes = {}; $('#app').replaceChildren(...telas[vista].monta()); document.querySelectorAll('#abas [data-v]').forEach(b => b.dataset.v === vista ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')); semDica(); troca(); }
 // troca: mudou o filtro. muda: chegaram dados novos (aí os cofrinhos pingam).
 function troca() { partes._troca = true; for (const k of ['li', 'mv']) if (partes[k]) partes[k]._troca = true; telas[vista].muda(); partes._troca = false; for (const k of ['li', 'mv']) if (partes[k]) partes[k]._troca = false; }
 function cabeca() {
@@ -268,14 +268,14 @@ function aviso() {
 
   a.replaceChildren(h('p', null, h('strong', null, 'Dados de exemplo. '), h('span', {class: 'mut'}, url ? 'Estes números são inventados.' : 'Estes números são inventados. Ligue a planilha para ver os seus.')), h('div', null, h('button', {type: 'button', class: 'forte', onclick: url ? voltar : abreDlg}, url ? 'Voltar para a minha' : 'Ligar planilha'), h('button', {type: 'button', onclick: () => simula(DEP)}, 'Simular depósito'), h('button', {type: 'button', onclick: () => simula(RET)}, 'Simular retirada')));
 }
-function voltar() { exemplo = false; let d = null; try { d = JSON.parse(guarda.get('dados')); } catch {} if (!d) return location.reload(); inicio(d); atualiza(); }
-const toast = t => { const e = h('div', null, t); $('#toasts').append(e); setTimeout(() => e.remove(), 4500); };
+function voltar() { exemplo = false; let d = null; try { d = JSON.parse(guarda.get('dados')); } catch {} if (!d) return location.reload(); inicio(comFila(d)); atualiza(); }
+const toast = (t, rot, f, ms) => { const e = h('div', {class: f ? 'acao' : null}, t, f && h('button', {type: 'button', onclick() { e.remove(); f(); }}, rot)); $('#toasts').append(e); setTimeout(() => e.remove(), ms || (f ? 9000 : 4500)); };
 function recebe(n, avisa) {
   const velho = D; D = n;
   if (avisa && velho) {
     const c = {}; velho.lancamentos.forEach(l => { const k = l.join('|'); c[k] = (c[k] || 0) + 1; });
     const nv = n.lancamentos.filter(l => { const k = l.join('|'); return c[k] ? (c[k]--, false) : true; });
-    nv.length > 3 ? toast(nv.length + ' movimentações novas') : nv.forEach(l => toast(`${l[2] === RET ? 'Retirada' : l[2]} de ${R(l[3])} em ${l[1]}`));
+    nv.length > 3 ? toast(nv.length + ' movimentações novas') : nv.forEach(l => toast(`${l[2]} de ${R(l[3])} em ${l[1]}`));
   }
   aviso(); cabeca(); partes.pt && partes.pt.children.length !== D.cofrinhos.length ? monta() : telas[vista].muda();
 }
@@ -288,21 +288,21 @@ function simula(tipo) {
 
 // ---------- planilha ----------
 let lendo = false;
-async function busca(u) {
+async function busca(u, corpo) {
   const c = new AbortController(), t = setTimeout(() => c.abort(), 60000);
-  try { const r = await (await fetch(u, {method: 'POST', body: '{}', signal: c.signal, credentials: 'omit'})).json(); if (!r.ok || !Array.isArray(r.meses) || r.meses.length !== 12) throw Object.assign(new Error(r.erro || 'Resposta inesperada da planilha'), {msg: r.erro || 'Resposta inesperada da planilha'}); return r; } finally { clearTimeout(t); }
+  try { const r = await (await fetch(u, {method: 'POST', body: JSON.stringify(corpo || {}), signal: c.signal, credentials: 'omit'})).json(); if (corpo && r.ok) return r; if (!r.ok || !Array.isArray(r.meses) || r.meses.length !== 12) throw Object.assign(new Error(r.erro || 'Resposta inesperada da planilha'), {msg: r.erro || 'Resposta inesperada da planilha'}); return r; } finally { clearTimeout(t); }
 }
 const agora = () => new Date().toLocaleTimeString('pt-BR', {hour: '2-digit', minute: '2-digit'});
 async function atualiza() {
-  if (exemplo || lendo || document.hidden) return; lendo = true; const u = url, anterior = guarda.get('dados'); estado = 'busy'; cabecaCon();
-  try { const n = await busca(u); if (u !== url || exemplo) return; estado = 'on'; hora = agora(); const s = JSON.stringify(n); guarda.set('hora', hora); if (s !== anterior) { guarda.set('dados', s); recebe(n, true); } }
+  if (exemplo || lendo || document.hidden) return; lendo = true; const u = url, t0 = Date.now(), anterior = guarda.get('dados'); estado = 'busy'; cabecaCon();
+  try { const n = await busca(u); if (u !== url || exemplo) return; estado = 'on'; hora = agora(); const s = JSON.stringify(n), tinha = fila.length; guarda.set('hora', hora); poeFila(fila.filter(x => !x.ok || x.ok > t0)); if (s !== anterior || tinha) { guarda.set('dados', s); recebe(comFila(n), s !== anterior); } }
   catch (x) { estado = 'off'; if (x.msg) toast(x.msg); } finally { lendo = false; cabecaCon(); }
 }
 function cabecaCon() { const c = $('#conexao'); if (exemplo) return; c.className = 'con ' + estado; c.lastChild.textContent = estado === 'off' ? 'Sem conexão' : hora || 'Lendo…'; }
-setInterval(atualiza, 30000); addEventListener('visibilitychange', atualiza); addEventListener('online', atualiza);
+setInterval(() => { envia(); atualiza(); }, 30000); addEventListener('online', () => envia()); addEventListener('visibilitychange', atualiza); addEventListener('online', atualiza);
 function abreDlg() { $('#err').textContent = ''; $('#url').value = ''; $('#sair').hidden = !url; $('#dt').textContent = !url ? 'Ligar minha planilha' : 'Planilha ligada'; $('#dlg').showModal(); }
 $('#conexao').onclick = abreDlg; $('#fechar').onclick = () => $('#dlg').close();
-$('#sair').onclick = () => { for (const k of ['url', 'dados', 'hora']) guarda.set(k, null); url = null; exemplo = true; hora = ''; $('#dlg').close(); inicio(DEMO()); };
+$('#sair').onclick = () => { for (const k of ['url', 'dados', 'hora', 'fila']) guarda.set(k, null); url = null; fila = []; exemplo = true; hora = ''; $('#dlg').close(); inicio(DEMO()); };
 $('#fcon').onsubmit = async e => {
   e.preventDefault(); const u = $('#url').value.trim().replace(/[?#].*$/, ''), b = $('#fcon .forte'), er = $('#err'); if (b.disabled) return; er.textContent = '';
   if (!URL_OK.test(u)) { er.textContent = 'Este não é o endereço certo. Ele começa com https://script.google.com e termina em /exec.'; return; }
@@ -313,8 +313,98 @@ $('#fcon').onsubmit = async e => {
 };
 $('#olho').onclick = () => { oculto = !oculto; guarda.set('oculto', oculto ? '1' : '0'); cabeca(); troca(); };
 function abreAba(v) { vista = v; catSel = null; todos = false; guarda.set('vista', v); monta(); scrollTo(0, 0); }
-document.querySelectorAll('#abas button').forEach(b => b.onclick = () => abreAba(b.dataset.v));
+document.querySelectorAll('#abas [data-v]').forEach(b => b.onclick = () => abreAba(b.dataset.v));
 let larg = innerWidth; addEventListener('resize', () => { if (innerWidth !== larg) { larg = innerWidth; troca(); } });
+
+// ---------- lançar ----------
+// O lançamento aparece na hora e entra numa fila. Sem internet, espera e vai sozinho depois.
+let fila = []; try { fila = JSON.parse(guarda.get('fila')) || []; } catch {}
+const poeFila = f => { fila = f; guarda.set('fila', f.length ? JSON.stringify(f) : null); };
+const comFila = d => fila.length ? fila.reduce(aplica, structuredClone(d)) : d;
+function aplica(d, x) {
+  const i = +x.data.slice(5, 7) - 1, v = x.valor;
+  if (x.tipo === 'cofrinho') d.lancamentos.push([x.data, x.categoria, x.movimento, v, x.quem]);
+  else if (x.tipo === 'cartao') { const n = x.parcelas, c = Math.round(v * 100), p = Math.floor(c / n); for (let k = 0; k < n && i + k < 12; k++) d.meses[i + k].cartao.push([dataMais(x.data, k), x.quem, x.cartao, x.categoria, x.quem, (k ? p : c - p * (n - 1)) / 100, n > 1 ? `${k + 1}/${n}` : '']); }
+  else {
+    const e = x.tipo === 'entrada', s = e ? v : -v, M = d.meses[i]; (e ? M.entradas : M.saidas).push([x.data, x.categoria, x.quem, e ? 'Recebido' : 'Pago', v, '']); M[e ? 'entrada' : 'saida'] += v;
+    for (let k = i; k < 12; k++) { d.meses[k].saldo += s; if (k > i) d.meses[k].inicial += s; }
+  }
+  return d;
+}
+const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const dataMais = (s, k) => { const [a, m, d] = s.split('-').map(Number), u = new Date(a, m + k, 0).getDate(); return iso(new Date(a, m - 1 + k, Math.min(d, u))); };
+let mandando = false;
+async function envia() {
+  if (mandando || exemplo || !url) return; mandando = true;
+  try {
+    for (let x; (x = fila.find(y => !y.ok));) {
+      let r; try { r = await busca(url, {acao: 'lancar', ...x}); } catch (e) {
+        if (!e.msg) { if (!x.avisou) { x.avisou = true; poeFila(fila); toast('Sem internet. Vou lançar assim que voltar.'); } break; }
+        poeFila(fila.filter(y => y !== x)); redesenha(); toast('Não lancei: ' + e.msg, 'Corrigir', () => abreLan(x), 15000); continue;
+      }
+      if (r.gravado !== x.id) { poeFila(fila.filter(y => y !== x)); redesenha(); toast('Não lancei: a ponte precisa ser atualizada.', 'Como', () => abreLan(x), 15000); break; }
+      x.ok = Date.now(); poeFila(fila); toast(`${frase(x)}: salvo na planilha`, 'Desfazer', () => desfaz(x));
+    }
+  } finally { mandando = false; }
+  if (fila.some(x => x.ok)) atualiza();
+}
+const frase = x => `${real.format(x.valor)} ${x.tipo === 'cofrinho' ? `(${x.movimento.toLowerCase()})` : ''} em ${x.categoria}`.replace('  ', ' ');
+function redesenha() { let d = null; try { d = JSON.parse(guarda.get('dados')); } catch {} if (d && !exemplo) recebe(comFila(d)); }
+async function desfaz(x) {
+  try { await busca(url, {acao: 'desfazer', id: x.id}); poeFila(fila.filter(y => y.id !== x.id)); redesenha(); toast('Lançamento desfeito'); atualiza(); }
+  catch (e) { toast(e.msg || 'Sem internet para desfazer. Tente de novo.', 'Tentar', () => desfaz(x)); }
+}
+
+const TIPOS = [['cartao', 'Cartão'], ['conta', 'Pix ou débito'], ['entrada', 'Entrada'], ['cofrinho', 'Cofrinho']];
+let L = null;
+function abreLan(x) {
+  if (!exemplo && !(D.versao >= 2)) { $('#lan').replaceChildren(h('h2', null, 'Falta um passo'), h('p', null, 'Para lançar pelo app, a ponte com a planilha precisa ser atualizada uma vez, no computador.'), h('p', null, h('a', {href: 'ligar.html#atualizar', target: '_blank', rel: 'noopener'}, 'Ver o passo a passo')), h('div', {class: 'acts'}, h('button', {type: 'button', class: 'forte', onclick() { $('#lan').close(); atualiza(); }}, 'Entendi'))); return $('#lan').showModal(); }
+  const n = iso(new Date()), a = String(D.ano), dt = n.slice(0, 4) === a ? n : n < a ? a + '-01-01' : a + '-12-31';
+  L = x ? {...x, mais: true} : {tipo: guarda.get('tipo') || 'cartao', valor: 0, categoria: '', cartao: guarda.get('cartao') || '', movimento: DEP, data: dt, quem: '', parcelas: 1};
+  if (!TIPOS.some(t => t[0] === L.tipo)) L.tipo = 'cartao'; if (!D.cartoes.includes(L.cartao)) L.cartao = D.cartoes[0] || '';
+  montaLan(); if (!$('#lan').open) $('#lan').showModal(); $('#lv').focus();
+}
+// As classificações que ele mais usa vêm primeiro.
+function opcoes() {
+  if (L.tipo === 'cofrinho') return D.cofrinhos.map(c => c.nome);
+  const uso = {}, lista = L.tipo === 'entrada' ? D.rendas : D.gastos.filter(c => L.tipo === 'conta' || !/^fatura/i.test(c));
+  D.meses.forEach(m => (L.tipo === 'entrada' ? m.entradas.map(l => l[1]) : [...m.saidas.map(l => l[1]), ...m.cartao.map(l => l[3])]).forEach(c => uso[c] = (uso[c] || 0) + 1));
+  return [...lista].sort((a, b) => (uso[b] || 0) - (uso[a] || 0));
+}
+const fichas = (l, sel, f, cls) => h('div', {class: 'fichas ' + (cls || '')}, l.map(([k, n]) => h('button', {type: 'button', 'aria-pressed': sel === k, onclick: () => { f(k); montaLan(); }}, n)));
+function montaLan() {
+  const ops = opcoes(), n = iso(new Date()), o = new Date(); o.setDate(o.getDate() - 1); const on = iso(o), a = String(D.ano), dias = [[n, 'Hoje'], [on, 'Ontem']].filter(x => x[0].slice(0, 4) === a);
+  const antes = $('#lan').scrollTop, v = h('input', {id: 'lv', inputmode: 'numeric', autocomplete: 'off', 'aria-label': 'Valor', value: L.valor ? real.format(L.valor) : '', placeholder: 'R$ 0,00'});
+  v.oninput = () => { L.valor = Number(v.value.replace(/\D/g, '').slice(-9)) / 100; v.value = L.valor ? real.format(L.valor) : ''; v.setSelectionRange(v.value.length, v.value.length); pronto(); };
+  const q = h('input', {id: 'lq', maxlength: 60, autocomplete: 'off', value: L.quem, placeholder: L.tipo === 'entrada' ? 'Quem pagou (opcional)' : L.tipo === 'cofrinho' ? 'Observação (opcional)' : 'Onde foi (opcional)', 'aria-label': 'Detalhe'}); q.oninput = () => { L.quem = q.value; };
+  const d = h('input', {id: 'ld', type: 'date', min: a + '-01-01', max: a + '-12-31', value: L.data, 'aria-label': 'Data'}); d.onchange = () => { if (d.value) L.data = d.value; montaLan(); };
+  const s = h('select', {id: 'lp', 'aria-label': 'Parcelas'}, Array.from({length: 36}, (_, i) => h('option', {value: i + 1, selected: L.parcelas === i + 1 ? '' : null}, i ? `${i + 1} parcelas` : 'À vista'))); s.onchange = () => { L.parcelas = +s.value; pronto(); };
+  $('#lan').replaceChildren(h('form', {id: 'lf', onsubmit: manda}, h('div', {class: 'lt'}, h('h2', null, 'Novo lançamento'), h('button', {type: 'button', class: 'ico', 'aria-label': 'Fechar', onclick: () => $('#lan').close()}, '✕')),
+    fichas(TIPOS, L.tipo, k => { if (k !== L.tipo) { L.tipo = k; L.categoria = ''; guarda.set('tipo', k); } }, 'quatro'), v,
+    L.tipo === 'cartao' && [h('p', {class: 'rot'}, 'Qual cartão?'), fichas(D.cartoes.map(c => [c, c]), L.cartao, k => { L.cartao = k; guarda.set('cartao', k); })],
+    L.tipo === 'cofrinho' && [h('p', {class: 'rot'}, 'O que você fez?'), fichas([[DEP, 'Depositei'], [RET, 'Retirei'], [REN, 'Rendeu']], L.movimento, k => { L.movimento = k; })],
+    h('p', {class: 'rot'}, L.tipo === 'cofrinho' ? 'Qual cofrinho?' : L.tipo === 'entrada' ? 'De onde veio?' : 'Com o quê?'), fichas(ops.map(c => [c, c]), L.categoria, k => { L.categoria = k; }, 'cats'),
+    h('p', {class: 'rot'}, 'Quando?'), h('div', {class: 'quando'}, dias.length ? fichas(dias, L.data, k => { L.data = k; }) : null, d),
+    n.slice(0, 4) !== a && h('p', {class: 'mut sm'}, `A planilha é de ${a}, então a data precisa ser desse ano.`),
+    L.tipo === 'cartao' && [h('p', {class: 'rot'}, 'Parcelou?'), s, h('p', {class: 'mut sm', id: 'lx'})], h('p', {class: 'rot'}, 'Detalhe'), q,
+    L.tipo === 'cofrinho' && L.movimento === REN && h('p', {class: 'mut sm'}, 'O rendimento também precisa ser lançado como Entrada, para o saldo do mês bater.'),
+    h('div', {class: 'fixo'}, h('button', {type: 'submit', class: 'forte', id: 'lb'}))));
+  $('#lan').scrollTop = antes; pronto();
+}
+function pronto() {
+  const falta = !L.valor ? 'Digite o valor' : L.tipo === 'cartao' && !L.cartao ? 'Escolha o cartão' : !L.categoria ? (L.tipo === 'cofrinho' ? 'Escolha o cofrinho' : 'Escolha a classificação') : '';
+  const b = $('#lb'); b.disabled = !!falta; b.textContent = falta || `Lançar ${real.format(L.valor)}`;
+  const x = $('#lx'); if (x) { const p = L.parcelas, m = +L.data.slice(5, 7), fora = m + p - 1 - 12; x.textContent = p > 1 && L.valor ? `${p}x de ${real.format(Math.floor(L.valor * 100 / p) / 100)}. Digite o valor total da compra.${fora > 0 ? ` As ${fora} últimas caem em ${D.ano + 1} e não entram nesta planilha.` : ''}` : ''; }
+}
+function manda(e) {
+  e.preventDefault(); if ($('#lb').disabled) return;
+  const x = {id: Array.from(crypto.getRandomValues(new Uint8Array(12)), b => (b % 36).toString(36)).join(''), tipo: L.tipo, valor: L.valor, categoria: L.categoria, cartao: L.tipo === 'cartao' ? L.cartao : '', movimento: L.tipo === 'cofrinho' ? L.movimento : '', data: L.data, quem: L.quem.trim(), parcelas: L.tipo === 'cartao' ? L.parcelas : 1};
+  $('#lan').close(); per = +x.data.slice(5, 7); catSel = null; const v = {cofrinho: 'investimentos', entrada: 'resumo'}[x.tipo] || 'gastos'; if (vista !== v) abreAba(v); else scrollTo(0, 0);
+  const n = aplica(structuredClone(D), x);
+  if (exemplo) { recebe(n); return toast(`${frase(x)}: só no exemplo`); }
+  poeFila([...fila, x]); recebe(n); envia();
+}
+$('#mais').onclick = () => abreLan();
 
 // ---------- exemplo (números inventados) ----------
 function DEMO() {
@@ -337,5 +427,5 @@ function inicio(d) { D = d; per = hoje(); catSel = null; aviso(); cabeca(); mont
 if (!telas[vista]) vista = 'resumo';
 let salvo = null; if (url) try { salvo = JSON.parse(guarda.get('dados')); } catch {}
 if (url && !salvo) { url = null; exemplo = true; guarda.set('url', null); }
-hora = exemplo ? '' : guarda.get('hora') || ''; inicio(salvo && url ? salvo : DEMO()); atualiza();
+hora = exemplo ? '' : guarda.get('hora') || ''; inicio(salvo && url ? comFila(salvo) : DEMO()); envia(); atualiza();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
