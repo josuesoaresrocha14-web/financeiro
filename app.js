@@ -355,51 +355,78 @@ async function desfaz(x) {
   catch (e) { toast(e.msg || 'Sem internet para desfazer. Tente de novo.', 'Tentar', () => desfaz(x)); }
 }
 
-const TIPOS = [['cartao', 'Cartão'], ['conta', 'Pix ou débito'], ['entrada', 'Entrada'], ['cofrinho', 'Cofrinho']];
+// Uma pergunta por tela. Cada resposta decide qual é a próxima, e só aparece o que falta.
 let L = null;
+const CAMINHO = {conta: ['tipo', 'como', 'valor', 'cat', 'fim'], cartao: ['tipo', 'como', 'cartao', 'valor', 'cat', 'fim'], saida: ['tipo', 'como', 'valor', 'cat', 'fim'], entrada: ['tipo', 'valor', 'cat', 'fim'], cofrinho: ['tipo', 'mov', 'cat', 'valor', 'fim']};
+const caminho = () => CAMINHO[L.tipo] || CAMINHO.saida;
+const falta = {tipo: () => !L.tipo, como: () => !['conta', 'cartao'].includes(L.tipo), cartao: () => !D.cartoes.includes(L.cartao), mov: () => !L.movimento, valor: () => !L.valor, cat: () => !L.categoria, fim: () => true};
 function abreLan(x) {
-  if (!exemplo && !(D.versao >= 2)) { $('#lan').replaceChildren(h('h2', null, 'Falta um passo'), h('p', null, 'Para lançar pelo app, a ponte com a planilha precisa ser atualizada uma vez, no computador.'), h('p', null, h('a', {href: 'ligar.html#atualizar', target: '_blank', rel: 'noopener'}, 'Ver o passo a passo')), h('div', {class: 'acts'}, h('button', {type: 'button', class: 'forte', onclick() { $('#lan').close(); atualiza(); }}, 'Entendi'))); return $('#lan').showModal(); }
+  if (!exemplo && !(D.versao >= 2)) { $('#lan').replaceChildren(h('div', {class: 'tela'}, h('h2', null, 'Falta um passo'), h('p', null, 'Para lançar pelo app, a ponte com a planilha precisa ser atualizada uma vez, no computador.'), h('p', null, h('a', {href: 'ligar.html#atualizar', target: '_blank', rel: 'noopener'}, 'Ver o passo a passo')), h('button', {type: 'button', class: 'forte largo', onclick() { $('#lan').close(); atualiza(); }}, 'Entendi'))); return $('#lan').open || $('#lan').showModal(); }
   const n = iso(new Date()), a = String(D.ano), dt = n.slice(0, 4) === a ? n : n < a ? a + '-01-01' : a + '-12-31';
-  L = x ? {...x, mais: true} : {tipo: guarda.get('tipo') || 'cartao', valor: 0, categoria: '', cartao: guarda.get('cartao') || '', movimento: DEP, data: dt, quem: '', parcelas: 1};
-  if (!TIPOS.some(t => t[0] === L.tipo)) L.tipo = 'cartao'; if (!D.cartoes.includes(L.cartao)) L.cartao = D.cartoes[0] || '';
-  montaLan(); if (!$('#lan').open) $('#lan').showModal(); $('#lv').focus();
+  L = x ? {...x} : {tipo: '', valor: 0, categoria: '', cartao: '', movimento: '', data: dt, quem: '', parcelas: 1};
+  L.passo = x ? 'fim' : 'tipo'; if (!$('#lan').open) $('#lan').showModal(); tela();
 }
-// As classificações que ele mais usa vêm primeiro.
+function segue() {
+  const c = caminho(), i = c.indexOf(L.passo);
+  L.passo = L.muda ? c.find(p => falta[p]()) : c[i + 1]; if (L.passo === 'fim') L.muda = false;
+  tela();
+}
+function volta() {
+  if (L.muda && !caminho().some(p => p !== 'fim' && falta[p]())) { L.muda = false; L.passo = 'fim'; return tela(-1); }
+  const c = caminho(), i = c.indexOf(L.passo); if (i <= 0) return $('#lan').close(); L.passo = c[i - 1]; tela(-1);
+}
+$('#lan').addEventListener('cancel', e => { if (L && L.passo !== 'tipo') { e.preventDefault(); volta(); } });
+// As que ele mais usa vêm primeiro. Fatura fica de fora porque a planilha já calcula pelas compras.
 function opcoes() {
   if (L.tipo === 'cofrinho') return D.cofrinhos.map(c => c.nome);
-  const uso = {}, lista = L.tipo === 'entrada' ? D.rendas : D.gastos.filter(c => L.tipo === 'conta' || !/^fatura/i.test(c));
-  D.meses.forEach(m => (L.tipo === 'entrada' ? m.entradas.map(l => l[1]) : [...m.saidas.map(l => l[1]), ...m.cartao.map(l => l[3])]).forEach(c => uso[c] = (uso[c] || 0) + 1));
+  const e = L.tipo === 'entrada', uso = {}, lista = e ? D.rendas : D.gastos.filter(c => !/^fatura/i.test(c));
+  D.meses.forEach(m => (e ? m.entradas.map(l => l[1]) : [...m.saidas.map(l => l[1]), ...m.cartao.map(l => l[3])]).forEach(c => uso[c] = (uso[c] || 0) + 1));
   return [...lista].sort((a, b) => (uso[b] || 0) - (uso[a] || 0));
 }
-const fichas = (l, sel, f, cls) => h('div', {class: 'fichas ' + (cls || '')}, l.map(([k, n]) => h('button', {type: 'button', 'aria-pressed': sel === k, onclick: () => { f(k); montaLan(); }}, n)));
-function montaLan() {
-  const ops = opcoes(), n = iso(new Date()), o = new Date(); o.setDate(o.getDate() - 1); const on = iso(o), a = String(D.ano), dias = [[n, 'Hoje'], [on, 'Ontem']].filter(x => x[0].slice(0, 4) === a);
-  const antes = $('#lan').scrollTop, v = h('input', {id: 'lv', inputmode: 'numeric', autocomplete: 'off', 'aria-label': 'Valor', value: L.valor ? real.format(L.valor) : '', placeholder: 'R$ 0,00'});
-  v.oninput = () => { L.valor = Number(v.value.replace(/\D/g, '').slice(-9)) / 100; v.value = L.valor ? real.format(L.valor) : ''; v.setSelectionRange(v.value.length, v.value.length); pronto(); };
-  const q = h('input', {id: 'lq', maxlength: 60, autocomplete: 'off', value: L.quem, placeholder: L.tipo === 'entrada' ? 'Quem pagou (opcional)' : L.tipo === 'cofrinho' ? 'Observação (opcional)' : 'Onde foi (opcional)', 'aria-label': 'Detalhe'}); q.oninput = () => { L.quem = q.value; };
-  const d = h('input', {id: 'ld', type: 'date', min: a + '-01-01', max: a + '-12-31', value: L.data, 'aria-label': 'Data'}); d.onchange = () => { if (d.value) L.data = d.value; montaLan(); };
-  const s = h('select', {id: 'lp', 'aria-label': 'Parcelas'}, Array.from({length: 36}, (_, i) => h('option', {value: i + 1, selected: L.parcelas === i + 1 ? '' : null}, i ? `${i + 1} parcelas` : 'À vista'))); s.onchange = () => { L.parcelas = +s.value; pronto(); };
-  $('#lan').replaceChildren(h('form', {id: 'lf', onsubmit: manda}, h('div', {class: 'lt'}, h('h2', null, 'Novo lançamento'), h('button', {type: 'button', class: 'ico', 'aria-label': 'Fechar', onclick: () => $('#lan').close()}, '✕')),
-    fichas(TIPOS, L.tipo, k => { if (k !== L.tipo) { L.tipo = k; L.categoria = ''; guarda.set('tipo', k); } }, 'quatro'), v,
-    L.tipo === 'cartao' && [h('p', {class: 'rot'}, 'Qual cartão?'), fichas(D.cartoes.map(c => [c, c]), L.cartao, k => { L.cartao = k; guarda.set('cartao', k); })],
-    L.tipo === 'cofrinho' && [h('p', {class: 'rot'}, 'O que você fez?'), fichas([[DEP, 'Depositei'], [RET, 'Retirei'], [REN, 'Rendeu']], L.movimento, k => { L.movimento = k; })],
-    h('p', {class: 'rot'}, L.tipo === 'cofrinho' ? 'Qual cofrinho?' : L.tipo === 'entrada' ? 'De onde veio?' : 'Com o quê?'), fichas(ops.map(c => [c, c]), L.categoria, k => { L.categoria = k; }, 'cats'),
-    h('p', {class: 'rot'}, 'Quando?'), h('div', {class: 'quando'}, dias.length ? fichas(dias, L.data, k => { L.data = k; }) : null, d),
-    n.slice(0, 4) !== a && h('p', {class: 'mut sm'}, `A planilha é de ${a}, então a data precisa ser desse ano.`),
-    L.tipo === 'cartao' && [h('p', {class: 'rot'}, 'Parcelou?'), s, h('p', {class: 'mut sm', id: 'lx'})], h('p', {class: 'rot'}, 'Detalhe'), q,
-    L.tipo === 'cofrinho' && L.movimento === REN && h('p', {class: 'mut sm'}, 'O rendimento também precisa ser lançado como Entrada, para o saldo do mês bater.'),
-    h('div', {class: 'fixo'}, h('button', {type: 'submit', class: 'forte', id: 'lb'}))));
-  $('#lan').scrollTop = antes; pronto();
-}
-function pronto() {
-  const falta = !L.valor ? 'Digite o valor' : L.tipo === 'cartao' && !L.cartao ? 'Escolha o cartão' : !L.categoria ? (L.tipo === 'cofrinho' ? 'Escolha o cofrinho' : 'Escolha a classificação') : '';
-  const b = $('#lb'); b.disabled = !!falta; b.textContent = falta || `Lançar ${real.format(L.valor)}`;
-  const x = $('#lx'); if (x) { const p = L.parcelas, m = +L.data.slice(5, 7), fora = m + p - 1 - 12; x.textContent = p > 1 && L.valor ? `${p}x de ${real.format(Math.floor(L.valor * 100 / p) / 100)}. Digite o valor total da compra.${fora > 0 ? ` As ${fora} últimas caem em ${D.ano + 1} e não entram nesta planilha.` : ''}` : ''; }
+const cartoesOp = (l, sel, f) => h('div', {class: 'ops'}, l.map(([k, n, sub, cor]) => h('button', {type: 'button', 'aria-pressed': String(sel === k), onclick: () => { f(k); segue(); }}, cor && h('i', {style: `background:var(${cor})`}), h('span', null, h('b', null, n), sub && h('small', null, sub)), h('em', {'aria-hidden': 'true'}, '›'))));
+const TELAS = {
+  tipo: () => ['O que você quer lançar?', cartoesOp([['saida', 'Saída', 'Gastei ou paguei algo', '--s2'], ['entrada', 'Entrada', 'Recebi dinheiro', '--s3'], ['cofrinho', 'Cofrinho', 'Guardei ou retirei', '--s7']], ['conta', 'cartao'].includes(L.tipo) ? 'saida' : L.tipo, k => { if (k === 'saida' && ['conta', 'cartao'].includes(L.tipo)) return; if (k !== L.tipo) L.categoria = ''; L.tipo = k; })],
+  como: () => ['Como você pagou?', cartoesOp([['conta', 'Pix ou débito', 'Sai do saldo na hora', '--s3'], ['cartao', 'Cartão de crédito', 'Entra na fatura', '--s1']], L.tipo, k => { L.tipo = k; if (k === 'cartao') L.cartao = D.cartoes.length === 1 ? D.cartoes[0] : ''; if (k === 'conta') L.parcelas = 1; })],
+  cartao: () => ['Qual cartão?', cartoesOp(D.cartoes.map((c, i) => [c, c, '', '--s' + (i % 8 + 1)]), L.cartao, k => { L.cartao = k; })],
+  mov: () => ['O que você fez?', cartoesOp([[DEP, 'Depositei', 'Guardei dinheiro', '--s3'], [RET, 'Retirei', 'Tirei dinheiro', '--s2'], [REN, 'Rendeu', 'O banco pagou rendimento', '--s7']], L.movimento, k => { L.movimento = k; })],
+  valor: () => {
+    const cart = L.tipo === 'cartao', v = h('input', {id: 'lv', inputmode: 'numeric', enterkeyhint: 'next', autocomplete: 'off', 'aria-label': 'Valor', value: L.valor ? real.format(L.valor) : '', placeholder: 'R$ 0,00'}), b = h('button', {type: 'submit', class: 'forte largo'}, 'Continuar'), x = h('p', {class: 'mut sm', id: 'lx'});
+    const pinta = () => { const p = L.parcelas, fora = +L.data.slice(5, 7) + p - 13; b.disabled = !L.valor; x.textContent = !cart || p < 2 ? '' : 'Digite o valor total da compra.' + (L.valor ? ` Fica ${p}x de ${real.format(Math.floor(Math.round(L.valor * 100) / p) / 100)}.` : '') + (fora > 0 ? ` ${fora === 1 ? 'A última parcela cai' : `As ${fora} últimas caem`} em ${D.ano + 1}, fora desta planilha.` : ''); };
+    v.oninput = () => { L.valor = Number(v.value.replace(/\D/g, '').slice(-9)) / 100; v.value = L.valor ? real.format(L.valor) : ''; v.setSelectionRange(v.value.length, v.value.length); pinta(); };
+    const sel = h('select', {id: 'lp', 'aria-label': 'Parcelas'}, Array.from({length: 36}, (_, i) => h('option', {value: i + 1}, i ? `${i + 1} parcelas` : 'À vista'))); sel.value = L.parcelas; sel.onchange = () => { L.parcelas = +sel.value; pinta(); };
+    pinta();
+    return [L.tipo === 'entrada' ? 'Quanto você recebeu?' : L.tipo === 'cofrinho' ? {[DEP]: 'Quanto você guardou?', [RET]: 'Quanto você retirou?', [REN]: 'Quanto rendeu?'}[L.movimento] : 'Quanto foi?', h('form', {onsubmit(e) { e.preventDefault(); if (L.valor) segue(); }}, v, cart && [h('p', {class: 'rot'}, 'Parcelou?'), sel, x], b), v];
+  },
+  cat: () => {
+    const o = opcoes(), t = L.todas || o.length <= 8 ? o : [...new Set([...(L.categoria ? [L.categoria] : []), ...o])].slice(0, 6);
+    return [L.tipo === 'cofrinho' ? 'Qual cofrinho?' : L.tipo === 'entrada' ? 'De onde veio?' : 'Com o que foi?', h('div', null, h('div', {class: 'grade' + (L.tipo === 'cofrinho' ? ' uma' : '')}, t.map(c => h('button', {type: 'button', 'aria-pressed': String(L.categoria === c), onclick() { L.categoria = c; L.todas = false; segue(); }}, c))), t.length < o.length && h('button', {type: 'button', class: 'largo', onclick() { L.todas = true; tela(0); }}, `Ver todas (${o.length})`))];
+  },
+  fim: () => {
+    const a = String(D.ano), n = iso(new Date()), o = new Date(); o.setDate(o.getDate() - 1); const dias = [[n, 'Hoje'], [iso(o), 'Ontem']].filter(x => x[0].slice(0, 4) === a);
+    const d = h('input', {id: 'ld', type: 'date', min: a + '-01-01', max: a + '-12-31', value: L.data, 'aria-label': 'Data'}), bs = dias.map(([k, r]) => h('button', {type: 'button', onclick() { L.data = d.value = k; pinta(); }}, r)), pinta = () => bs.forEach((b, i) => b.setAttribute('aria-pressed', String(dias[i][0] === L.data)));
+    d.onchange = () => { if (d.value >= d.min && d.value <= d.max) L.data = d.value; else d.value = L.data; pinta(); }; pinta();
+    const q = h('input', {id: 'lq', maxlength: 60, autocomplete: 'off', enterkeyhint: 'done', value: L.quem, placeholder: 'Opcional', 'aria-label': 'Detalhe'}); q.oninput = () => { L.quem = q.value; };
+    const linha = (r, v, p) => h('button', {type: 'button', onclick() { L.passo = p; L.muda = true; tela(-1); }}, h('span', null, r), h('b', null, v), h('em', null, 'Mudar'));
+    return ['Confira e lance', h('form', {onsubmit: manda}, h('div', {class: 'res'},
+      linha('Valor', real.format(L.valor) + (L.parcelas > 1 ? ` em ${L.parcelas}x` : ''), 'valor'),
+      L.tipo === 'cofrinho' ? linha('O que fez', L.movimento, 'mov') : L.tipo === 'entrada' ? linha('Tipo', 'Entrada', 'tipo') : linha('Pagamento', L.tipo === 'conta' ? 'Pix ou débito' : L.cartao, 'como'),
+      linha(L.tipo === 'cofrinho' ? 'Cofrinho' : 'Classificação', L.categoria, 'cat')),
+      h('p', {class: 'rot'}, 'Quando?'), h('div', {class: 'quando'}, bs, d), n.slice(0, 4) !== a && h('p', {class: 'mut sm'}, `A data precisa ser de ${a}, o ano da planilha.`),
+      h('p', {class: 'rot'}, L.tipo === 'entrada' ? 'Quem pagou?' : L.tipo === 'cofrinho' ? 'Observação' : 'Onde foi?'), q,
+      L.movimento === REN && L.tipo === 'cofrinho' && h('p', {class: 'mut sm'}, 'Lance o rendimento também como Entrada, para o saldo do mês bater.'),
+      h('button', {type: 'submit', class: 'forte largo', id: 'lb'}, `Lançar ${real.format(L.valor)}`))];
+  }
+};
+function tela(dir = 1) {
+  const [tit, corpo, foco] = TELAS[L.passo](), c = caminho(), i = c.indexOf(L.passo), t = h('h2', {tabindex: -1}, tit);
+  $('#lan').replaceChildren(h('div', {class: 'lt'}, i ? h('button', {type: 'button', class: 'ico', 'aria-label': 'Voltar', onclick: volta}, '‹') : h('span'), h('div', {class: 'prog', 'aria-hidden': 'true'}, h('i', {style: `width:${(i + 1) / c.length * 100}%`})), h('button', {type: 'button', class: 'ico', 'aria-label': 'Fechar', onclick: () => $('#lan').close()}, '✕')),
+    h('div', {class: 'tela' + (dir > 0 ? ' ida' : dir < 0 ? ' vinda' : '')}, t, corpo));
+  $('#lan').scrollTop = 0; (foco || t).focus();
 }
 function manda(e) {
-  e.preventDefault(); if ($('#lb').disabled) return;
+  e.preventDefault(); if (!L || !L.valor || !L.categoria) return;
   const x = {id: Array.from(crypto.getRandomValues(new Uint8Array(12)), b => (b % 36).toString(36)).join(''), tipo: L.tipo, valor: L.valor, categoria: L.categoria, cartao: L.tipo === 'cartao' ? L.cartao : '', movimento: L.tipo === 'cofrinho' ? L.movimento : '', data: L.data, quem: L.quem.trim(), parcelas: L.tipo === 'cartao' ? L.parcelas : 1};
-  $('#lan').close(); per = +x.data.slice(5, 7); catSel = null; const v = {cofrinho: 'investimentos', entrada: 'resumo'}[x.tipo] || 'gastos'; if (vista !== v) abreAba(v); else scrollTo(0, 0);
+  L = null; $('#lan').close(); per = +x.data.slice(5, 7); catSel = null; const v = {cofrinho: 'investimentos', entrada: 'resumo'}[x.tipo] || 'gastos'; if (vista !== v) abreAba(v); else scrollTo(0, 0);
   const n = aplica(structuredClone(D), x);
   if (exemplo) { recebe(n); return toast(`${frase(x)}: só no exemplo`); }
   poeFila([...fila, x]); recebe(n); envia();
