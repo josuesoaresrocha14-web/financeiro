@@ -16,3 +16,7 @@ App de visualização e lançamento (celular e computador) das planilhas anuais 
 - No aparelho, endereço, dados e fila ficam cifrados (AES-GCM) em `fin-cofre`. Foto e nome do perfil ficam só no aparelho, sem cifra.
 - Esqueceu: executar `zerarSenha` no Apps Script.
 - As funções da ponte terminam em `_` e `doGet` responde texto puro, para ninguém chamá-las pela página do Google.
+
+## Fila de envio
+
+Lançamentos e cadastros aparecem na hora, ficam em `fila` e `cadp` no aparelho e só saem com a confirmação da ponte. Falha de rede tenta de novo; recusa da planilha fica em `envios` até ser corrigida ou descartada. Reenvio não duplica: lançamento tem id, cadastro tem nome único.

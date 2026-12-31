@@ -147,10 +147,15 @@ const assina = g => JSON.stringify(folha(g[0]).getRange(g[1], g[2], 1, g[3]).get
 function apaga(g) { const s = folha(g[0]); s.getRange(g[1], g[2], 1, g[3]).clearContent(); if (g[4]) s.getRange(g[1], 27).setNumberFormat(g[4]); }
 
 // Desfaz só o que o app acabou de gravar, e só se ninguém mudou a linha depois.
+// A linha ainda tem o que foi lançado? Compara só na hora de desfazer: ler logo depois de gravar obriga a planilha a recalcular tudo.
+function igual_(g) {
+  const s = folha(g[0]), fuso = s.getParent().getSpreadsheetTimeZone(), t = v => String(v === null || v === undefined ? '' : v).replace(/^'/, '').trim();
+  return s.getRange(g[1], g[2], 1, g[3]).getValues()[0].every((x, i) => { const v = g[6].v[i]; return x instanceof Date ? typeof v === 'number' && Utilities.formatDate(x, fuso, 'yyyy-MM-dd') === new Date((v - 25569) * 864e5).toISOString().slice(0, 10) : typeof x === 'number' && typeof v === 'number' ? Math.abs(x - v) < 0.005 : t(x) === t(v) || x === false && v === ''; });
+}
 function desfazer_(p) {
   const c = CacheService.getScriptCache(), k = 'u_' + String(p.id || ''), t = c.get(k); if (!t) throw new Error('Este lançamento não dá mais para desfazer por aqui');
   const l = JSON.parse(t);
-  if (l.some(g => assina(g) !== g[5])) throw new Error('A linha já foi mudada na planilha');
+  if (l.some(g => g[6] && g[6].v ? !igual_(g) : assina(g) !== g[5])) throw new Error('A linha já foi mudada na planilha');
   l.forEach(g => g[6] ? g[6].era ? poeC(folha(g[0]).getRange(g[1], g[2], 1, g[3]), g[6].era) : despagar(g) : apaga(g)); c.remove(k); return {ok: true, desfeito: p.id};
 }
 
@@ -188,7 +193,7 @@ function ler_(p) {
   });
   const c = aba('COFRINHOS'), n = Math.max(c.getLastRow() - 5, 1);
   return {
-    ok: true, versao: 7, ano: ano, anos: Object.keys(livros).map(Number).sort(), gastos: lista(0), rendas: lista(1),
+    ok: true, versao: 8, ano: ano, anos: Object.keys(livros).map(Number).sort(), gastos: lista(0), rendas: lista(1),
     cartoes: menu.getRange('F60:F67').getValues().map(l => txt(l[0])).filter(x => x && !/^Cartão \d$/.test(x)), meses: meses,
     cofrinhos: c.getRange('H6:I9').getValues().filter(l => txt(l[0])).map(l => ({nome: txt(l[0]), inicial: num(l[1])})).concat(Object.keys(extras).map(k => extras[k])),
     lancamentos: c.getRange(6, 2, n, 5).getValues().filter(l => num(l[3]) && l[0] instanceof Date && txt(l[1]) && txt(l[2])).map(l => [dia(l[0]), txt(l[1]), txt(l[2]), num(l[3]), txt(l[4])]).concat(digitados)
@@ -201,7 +206,8 @@ const FIZ = {'Depósito': 'Guardei', 'Retirada': 'Tirei', 'Rendimento': 'Rendeu'
 // Linhas em branco de cada lista do mês: primeira, última, primeira coluna e quantas colunas.
 const LUGAR_C = {conta: [51, 100, 12, 6], entrada: [39, 58, 3, 6], cartao: [32, 91, 21, 6], cofrinho: [63, 77, 3, 6]};
 // Tira a setinha só durante a gravação e devolve a mesma logo depois. Os nomes já foram conferidos.
-function poeC(r, v) { const d = r.getDataValidations(); r.clearDataValidations(); try { r.setValues([v]); } finally { r.setDataValidations(d); } }
+// Grava de uma vez. Só se a validação da célula recusar é que ela sai e volta, o que é bem mais lento.
+function poeC(r, v) { try { r.setValues([v]); SpreadsheetApp.flush(); return; } catch (x) {} const d = r.getDataValidations(); r.clearDataValidations(); try { r.setValues([v]); } finally { r.setDataValidations(d); } }
 
 function lancarC_(ss, p, ano, id, feito) {
   const d = /^(\d{4})-(\d\d)-(\d\d)$/.exec(String(p.data)), mes = +d[2], dia = +d[3];
@@ -209,9 +215,9 @@ function lancarC_(ss, p, ano, id, feito) {
   const aba = MESES_C[mes - 1], s = ss.getSheetByName(aba), menu = ss.getSheetByName('Menu'), cent = Math.round(Number(p.valor) * 100);
   if (!(cent > 0 && cent <= 100000000)) throw new Error('Valor inválido');
   const guarda = (lin, col, v, era) => {
-    const r = s.getRange(lin, col, 1, v.length); poeC(r, v); SpreadsheetApp.flush(); feito();
+    const r = s.getRange(lin, col, 1, v.length); poeC(r, v); feito();
     const g = [ss.getId() + '!' + aba, lin, col, v.length, ''], fim = era || ['conta', 'entrada'].indexOf(p.tipo) < 0 ? null : v.map((x, i) => i === v.length - 1 ? false : '');
-    CacheService.getScriptCache().put('u_' + id, JSON.stringify([g.concat([assina(g), {era: era || fim || v.map(() => '')}])]), 21600);
+    CacheService.getScriptCache().put('u_' + id, JSON.stringify([g.concat(['', {era: era || fim || v.map(() => ''), v: v}])]), 21600);
     return {ok: true, gravado: id, onde: [aba + ', linha ' + lin]};
   };
   // Fatura, conta de todo mês ou renda fixa: marca a caixinha. O valor só é escrito se for diferente do previsto.
@@ -246,22 +252,23 @@ function fixosC(s, lido) {
 }
 function lerC_(ss, livros) {
   const fuso = ss.getSpreadsheetTimeZone(), txt = v => String(v === null || v === undefined ? '' : v).trim(), num = v => typeof v === 'number' && isFinite(v) ? Math.round(v * 100) / 100 : 0;
-  const dia = v => v instanceof Date ? Utilities.formatDate(v, fuso, 'yyyy-MM-dd') : '', menu = ss.getSheetByName('Menu'), ano = Number(menu.getRange('G6').getValue()), lanc = [], SEM = 'Sem classificação';
+  const dia = v => v instanceof Date ? Utilities.formatDate(v, fuso, 'yyyy-MM-dd') : '', M = ss.getSheetByName('Menu').getRange('C1:P58').getValues(), col = c => c.charCodeAt(0) - 67, corta = f => { const m = /^([A-Z])(\d+):([A-Z])(\d+)$/.exec(f); return M.slice(m[2] - 1, m[4]).map(l => l.slice(col(m[1]), col(m[3]) + 1)); }, ano = Number(M[5][4]), lanc = [], SEM = 'Sem classificação';
   const parc = v => { const t = txt(v), m = /^(\d+)x$/.exec(t); return m ? '1/' + m[1] : /^\d+ de \d+$/.test(t) ? t.replace(' de ', '/') : ''; };
-  const lista = f => [].concat.apply([], f.map(x => menu.getRange(x).getValues())).map(l => txt(l[0])).filter((x, i, t) => x && t.indexOf(x) === i);
+  const lista = f => [].concat.apply([], f.map(corta)).map(l => txt(l[0])).filter((x, i, t) => x && t.indexOf(x) === i);
   const volta = {}; Object.keys(FIZ).forEach(k => volta[FIZ[k]] = k);
   const meses = MESES_C.map(n => {
-    const s = ss.getSheetByName(n), e = s.getRange('AE1:AE15').getValues().map(l => num(l[0])), v = s.getRange('C32:Z133').getValues(), fx = fixosC(s, v), saidas = [], entradas = [], cartao = [], q = (a, z) => v.slice(a - 32, z - 31);
+    const tudo = ss.getSheetByName(n).getRange('C1:AE133').getValues(), e = tudo.slice(0, 15).map(l => num(l[28])), v = tudo.slice(31), fx = fixosC(null, v), saidas = [], entradas = [], cartao = [], q = (a, z) => v.slice(a - 32, z - 31);
     fx.forEach(f => { if (f.valor) (f.tipo === 'renda' ? entradas : saidas).push([dia(f.dia), f.cat || SEM, f.nome, f.tipo === 'renda' ? f.ok ? 'Recebido' : 'A receber' : f.ok ? 'Pago' : 'A pagar', f.valor, '']); });
     q(39, 58).forEach(l => { if (num(l[4])) entradas.push([dia(l[0]), txt(l[2]) || 'Sem tipo', txt(l[1]), l[5] === true ? 'Recebido' : 'A receber', num(l[4]), '']); });
     q(51, 100).forEach(l => { if (num(l[13])) saidas.push([dia(l[9]), txt(l[11]) || SEM, txt(l[10]), l[14] === true ? 'Pago' : 'A pagar', num(l[13]), '']); });
     q(63, 77).forEach(l => { const t = volta[txt(l[2])]; if (t && num(l[4]) && txt(l[1])) lanc.push([dia(l[0]) || ano + '-' + ('0' + (MESES_C.indexOf(n) + 1)).slice(-2) + '-01', txt(l[1]), t, num(l[4]), '']); });
-    q(32, 91).concat(q(94, 133)).forEach(l => { if (num(l[22])) cartao.push([dia(l[18]), txt(l[19]), txt(l[21]), txt(l[20]) || SEM, '', num(l[22]), parc(l[23])]); });
+    // Só a compra original. O app distribui as parcelas, senão a compra feita depois do fechamento contaria em dois meses.
+    q(32, 91).forEach(l => { if (num(l[22])) cartao.push([dia(l[18]), txt(l[19]), txt(l[21]), txt(l[20]) || SEM, '', num(l[22]), parc(l[23])]); });
     const fat = fx.filter(f => f.tipo === 'fatura'), fixo = f => [f.nome, f.tipo === 'fatura' ? f.cat : f.cat || SEM, f.ok ? 'Pago' : '', f.valor, dia(f.dia), false, f.tipo];
     return {saida: e[5], entrada: e[0], saldo: e[8], inicial: e[7], fatura: Math.round(fat.reduce((a, f) => a + f.valor * 100, 0)) / 100, proxima: e[9], aPagar: e[6], aReceber: e[1],
       saidas: saidas, entradas: entradas, cartao: cartao, faturas: fx.filter(f => f.tipo !== 'renda').map(fixo), rendas: fx.filter(f => f.tipo === 'renda').map(f => fixo(f).map((x, i) => i === 2 && x ? 'Recebido' : x))};
   });
-  const mes = v => v instanceof Date ? dia(v).slice(0, 7) : '', tab = (f, faz) => { const a = Number(/\d+/.exec(f)[0]); return menu.getRange(f).getValues().map((l, i) => txt(l[0]) ? faz(l, a + i) : null).filter(x => x); };
+  const mes = v => v instanceof Date ? dia(v).slice(0, 7) : '', tab = (f, faz) => { const a = Number(/\d+/.exec(f)[0]); return corta(f).map((l, i) => txt(l[0]) ? faz(l, a + i) : null).filter(x => x); };
   const fixa = (l, n) => ({lin: n, nome: txt(l[0]), cat: txt(l[1]), dia: num(l[2]), valor: num(l[3]), de: mes(l[4]), ate: mes(l[5])}), so = f => tab(f, (l, n) => ({lin: n, nome: txt(l[0])}));
   const itens = {
     cartao: tab('C15:F18', (l, n) => ({lin: n, nome: txt(l[0]), quem: txt(l[1]), fecha: num(l[2]), vence: num(l[3])})), renda: tab('C22:H26', fixa), fixa: tab('C30:H39', fixa),
@@ -269,8 +276,8 @@ function lerC_(ss, livros) {
     classe: tab('L15:M39', (l, n) => ({lin: n, col: 12, nome: txt(l[0]), grupo: txt(l[1])})).concat(tab('O15:P39', (l, n) => ({lin: n, col: 15, nome: txt(l[0]), grupo: txt(l[1])}))),
     grupo: so('P51:P58'), pessoa: so('P43:P49'), banco: so('O43:O58'), tipo: so('L43:L58'), entrada: so('M43:M58')
   };
-  return {ok: true, versao: 7, carteira: true, cad: {itens: itens, grupos: lista(['P51:P58']), bancos: lista(['O43:O58']), tipos: lista(['L43:L58']), pessoas: lista(['P43:P49']), inicial: num(menu.getRange('G7').getValue()), guardar: num(menu.getRange('G8').getValue())}, ano: ano, anos: Object.keys(livros).map(Number).sort(), gastos: lista(['L15:L39', 'O15:O39']), rendas: lista(['M43:M58']), cartoes: lista(['C15:C18']), meses: meses,
-    cofrinhos: menu.getRange('C43:H58').getValues().filter(l => txt(l[0])).map(l => ({nome: txt(l[0]), inicial: num(l[4]), meta: num(l[5])})), lancamentos: lanc};
+  return {ok: true, versao: 8, carteira: true, cad: {itens: itens, grupos: lista(['P51:P58']), bancos: lista(['O43:O58']), tipos: lista(['L43:L58']), pessoas: lista(['P43:P49']), inicial: num(M[6][4]), guardar: num(M[7][4])}, ano: ano, anos: Object.keys(livros).map(Number).sort(), gastos: lista(['L15:L39', 'O15:O39']), rendas: lista(['M43:M58']), cartoes: lista(['C15:C18']), meses: meses,
+    cofrinhos: corta('C43:H58').filter(l => txt(l[0])).map(l => ({nome: txt(l[0]), inicial: num(l[4]), meta: num(l[5])})), lancamentos: lanc};
 }
 
 // Cadastros no Menu. Cada um ocupa a primeira linha livre da lista dele.

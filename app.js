@@ -5,7 +5,7 @@ const URL_OK = /^https:\/\/script\.google\.com\/(a\/macros\/[^/]+|macros)\/s\/[\
 const calmo = matchMedia('(prefers-reduced-motion:reduce)').matches;
 const disco = {get(k) { try { return localStorage.getItem('fin-' + k); } catch { return null; } }, set(k, v) { try { v === null ? localStorage.removeItem('fin-' + k) : localStorage.setItem('fin-' + k, v); } catch {} }};
 // Com senha, os dados deste aparelho ficam cifrados no "cofre" e só abrem com ela. aberto: {chave, aes, sal, d}.
-const SIGILO = ['url', 'dados', 'hora', 'fila', 'ano', 'apelidos'], temCofre = () => !!disco.get('cofre');
+const SIGILO = ['url', 'dados', 'hora', 'fila', 'cadp', 'envios', 'ano', 'apelidos'], temCofre = () => !!disco.get('cofre');
 let aberto = null, escreve = Promise.resolve(), sujo = false;
 const guarda = {
   get: k => SIGILO.includes(k) && temCofre() ? aberto && aberto.d[k] !== undefined ? aberto.d[k] : null : disco.get(k),
@@ -16,18 +16,18 @@ const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')
 async function derivar(senha, sal) {
   const m = await crypto.subtle.importKey('raw', new TextEncoder().encode(senha.normalize('NFC')), 'PBKDF2', false, ['deriveBits']);
   const b = await crypto.subtle.deriveBits({name: 'PBKDF2', hash: 'SHA-256', salt: Uint8Array.from(sal.match(/../g), x => parseInt(x, 16)), iterations: 310000}, m, 512);
-  return {sal, chave: hex(b.slice(32)), aes: await crypto.subtle.importKey('raw', b.slice(0, 32), 'AES-GCM', false, ['encrypt', 'decrypt'])};
+  return {num: /^\d+$/.test(senha), sal, chave: hex(b.slice(32)), aes: await crypto.subtle.importKey('raw', b.slice(0, 32), 'AES-GCM', false, ['encrypt', 'decrypt'])};
 }
 const novoSal = () => hex(crypto.getRandomValues(new Uint8Array(16)));
 function gravaCofre() {
   return escreve = escreve.then(async () => {
     sujo = false; const a = aberto; if (!a) return;
     const iv = crypto.getRandomValues(new Uint8Array(12)), t = await crypto.subtle.encrypt({name: 'AES-GCM', iv}, a.aes, new TextEncoder().encode(JSON.stringify(a.d)));
-    if (aberto === a || a.fechando) disco.set('cofre', JSON.stringify({sal: a.sal, iv: b64(iv), t: b64(t)}));
+    if (aberto === a || a.fechando) disco.set('cofre', JSON.stringify({num: a.num, sal: a.sal, iv: b64(iv), t: b64(t)}));
   }).catch(() => {});
 }
 async function abreCofre(senha) {
-  const c = JSON.parse(disco.get('cofre')), a = await derivar(senha, c.sal);
+  const c = JSON.parse(disco.get('cofre')), a = await derivar(senha, c.sal); a.num = c.num;
   a.d = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name: 'AES-GCM', iv: de64(c.iv)}, a.aes, de64(c.t)))); return a;
 }
 const h = (tag, at, ...f) => {
@@ -322,12 +322,12 @@ function cabeca() {
   poe('#ano', D.ano); const oa = outroAno(), ba = $('#ano'); ba.disabled = !oa; ba.setAttribute('aria-label', oa ? `Ano ${D.ano}. Mudar para ${oa}` : `Ano ${D.ano}`); $('#meses').replaceChildren(...['Ano', ...MES].map((m, i) => h('button', {type: 'button', 'aria-pressed': per === i, onclick() { per = i; todos = false; catSel = null; cabeca(); troca(); }}, m)));
   const at = $('#meses [aria-pressed=true]'); $('#meses').scrollTo({left: at.offsetLeft - $('#meses').clientWidth / 2 + at.offsetWidth / 2, behavior: calmo ? 'auto' : 'smooth'});
   $('#olho').setAttribute('aria-pressed', oculto);
-  const c = $('#conexao'); c.className = 'con ' + (exemplo ? '' : estado); c.lastChild.textContent = exemplo ? 'Exemplo' : estado === 'busy' && !hora ? 'Lendo…' : estado === 'off' ? 'Sem conexão' : hora; c.setAttribute('aria-label', 'Conexão com a planilha: ' + c.lastChild.textContent);
+  const c = $('#conexao'); if (exemplo) { c.className = 'con '; c.lastChild.textContent = 'Exemplo'; } else cabecaCon(); c.setAttribute('aria-label', 'Conexão com a planilha: ' + c.lastChild.textContent);
 }
 const vazia = d => !d.lancamentos.length && !d.cofrinhos.some(c => c.inicial) && !d.meses.some(m => m.entradas.length || m.saidas.length || m.cartao.length || m.inicial);
 function aviso() {
   const a = $('#aviso'); a.hidden = !exemplo && !vazia(D); if (a.hidden) return;
-  if (!exemplo) return a.replaceChildren(h('p', null, h('strong', null, 'Planilha ligada, ainda sem lançamentos. '), h('span', {class: 'mut'}, 'O painel se preenche sozinho quando você lançar.')), h('div', null, D.carteira && h('button', {type: 'button', class: 'forte', onclick: () => abreCad()}, 'Cadastrar'), h('button', {type: 'button', class: 'forte', onclick() { exemplo = true; inicio(DEMO()); }}, 'Ver como fica com dados')));
+  if (!exemplo) return a.replaceChildren(h('p', null, h('strong', null, 'Planilha ligada, ainda sem lançamentos. '), h('span', {class: 'mut'}, 'O painel se preenche sozinho quando você lançar.')), h('div', null, D.carteira && h('button', {type: 'button', class: 'forte', onclick: () => telaCarteira()}, 'Abrir a Carteira'), h('button', {type: 'button', class: 'forte', onclick() { exemplo = true; inicio(DEMO()); }}, 'Ver como fica com dados')));
 
   a.replaceChildren(h('p', null, h('strong', null, 'Dados de exemplo. '), h('span', {class: 'mut'}, url ? 'Estes números são inventados.' : 'Estes números são inventados. Ligue a planilha para ver os seus.')), h('div', null, h('button', {type: 'button', class: 'forte', onclick: url ? voltar : abreDlg}, url ? 'Voltar para a minha' : 'Ligar planilha'), h('button', {type: 'button', onclick: () => simula(DEP)}, 'Simular depósito'), h('button', {type: 'button', onclick: () => simula(RET)}, 'Simular retirada')));
 }
@@ -358,19 +358,20 @@ async function busca(u, corpo, ano) {
 const agora = () => new Date().toLocaleTimeString('pt-BR', {hour: '2-digit', minute: '2-digit'});
 async function atualiza() {
   if (exemplo || lendo || document.hidden) return; lendo = true; const u = url, an = anoSel, t0 = Date.now(), anterior = guarda.get('dados'); estado = 'busy'; cabecaCon();
-  try { const n = await busca(u, null, an); if (u !== url || exemplo || an !== anoSel) return; estado = 'on'; hora = agora(); const s = JSON.stringify(n), tinha = fila.length; guarda.set('hora', hora); poeFila(fila.filter(x => !x.ok || x.ok > t0)); if (s !== anterior || tinha) { guarda.set('dados', s); recebe(comFila(n), s !== anterior); } }
+  try { const n = await busca(u, null, an); if (u !== url || exemplo || an !== anoSel) return; estado = 'on'; hora = agora(); const s = JSON.stringify(n), tinha = fila.length + cadp.length; guarda.set('hora', hora); poeFila(fila.filter(x => !x.ok || x.ok > t0)); poeCadp(cadp.filter(x => !x.ok || x.ok > t0)); if (s !== anterior || tinha) { guarda.set('dados', s); recebe(comFila(n), s !== anterior); reabre(); } }
   catch (x) { estado = 'off'; if (x.msg) toast(x.msg); } finally { lendo = false; cabecaCon(); }
 }
-function cabecaCon() { const c = $('#conexao'); if (exemplo) return; c.className = 'con ' + estado; c.lastChild.textContent = estado === 'off' ? 'Sem conexão' : hora || 'Lendo…'; }
-setInterval(() => { envia(); atualiza(); }, 30000); addEventListener('online', () => envia()); addEventListener('visibilitychange', atualiza); addEventListener('online', atualiza);
+function cabecaCon() { const c = $('#conexao'); if (exemplo) return; const n = naFila(), er = recusados(); c.className = 'con ' + (n ? estado + ' sobe' : estado) + (er ? ' fila' : ''); c.lastChild.textContent = er ? er + ' para ver' : estado === 'off' ? 'Sem conexão' : hora || 'Lendo…'; }
+// Cada leitura ocupa a planilha por alguns segundos, por isso o intervalo é folgado.
+setInterval(envia, 30000); setInterval(atualiza, 120000); addEventListener('online', () => envia()); addEventListener('visibilitychange', atualiza); addEventListener('online', atualiza);
 function abreDlg() { $('#err').textContent = ''; $('#url').value = ''; $('#sair').hidden = !url; $('#dt').textContent = !url ? 'Ligar minha planilha' : 'Planilha ligada'; $('#dlg').showModal(); }
-$('#conexao').onclick = abreDlg; $('#fechar').onclick = () => $('#dlg').close();
-$('#sair').onclick = () => { esquece(); url = null; anoSel = 0; fila = []; exemplo = true; hora = ''; $('#dlg').close(); inicio(DEMO()); };
+$('#conexao').onclick = () => !exemplo && (naFila() || recusados()) ? telaEnvios() : abreDlg(); $('#fechar').onclick = () => $('#dlg').close();
+$('#sair').onclick = () => { esquece(); url = null; anoSel = 0; fila = []; cadp = []; envios = []; exemplo = true; hora = ''; $('#dlg').close(); inicio(DEMO()); };
 $('#fcon').onsubmit = async e => {
   e.preventDefault(); const u = $('#url').value.trim().replace(/[?#].*$/, ''), b = $('#fcon .forte'), er = $('#err'); if (b.disabled) return; er.textContent = '';
   if (!URL_OK.test(u)) { er.textContent = 'Este não é o endereço certo. Ele começa com https://script.google.com e termina em /exec.'; return; }
   b.disabled = true; b.textContent = 'Ligando…';
-  try { const n = await busca(u); url = u; exemplo = false; estado = 'on'; hora = agora(); guarda.set('url', u); guarda.set('dados', JSON.stringify(n)); guarda.set('hora', hora); $('#dlg').close(); inicio(n); toast('Planilha ligada'); }
+  try { const n = await busca(u); url = u; exemplo = false; estado = 'on'; hora = agora(); guarda.set('url', u); guarda.set('dados', JSON.stringify(n)); guarda.set('hora', hora); $('#dlg').close(); inicio(comFila(n)); toast('Planilha ligada'); }
   catch (x) { if (x.trava) { $('#dlg').close(); pedeSenha(x.trava, u); return; } er.textContent = x.msg || 'Não consegui falar com o Google. Confira a internet e se "Quem pode acessar" ficou como Qualquer pessoa.'; }
   finally { b.disabled = false; b.textContent = 'Ligar'; }
 };
@@ -387,15 +388,85 @@ let larg = innerWidth; addEventListener('resize', () => { if (innerWidth !== lar
 // O lançamento aparece na hora e entra numa fila. Sem internet, espera e vai sozinho depois.
 let fila = []; try { fila = JSON.parse(guarda.get('fila')) || []; } catch {}
 const poeFila = f => { fila = f; guarda.set('fila', f.length ? JSON.stringify(f) : null); };
-const comFila = d => fila.length ? fila.reduce(aplica, structuredClone(d)) : d;
+// Cadastros esperam na mesma fila e vão antes dos lançamentos, que podem depender deles.
+let cadp = []; try { cadp = JSON.parse(guarda.get('cadp')) || []; } catch {}
+const poeCadp = f => { cadp = f; guarda.set('cadp', f.length ? JSON.stringify(f) : null); };
+// Recibo de cada envio: os que a planilha confirmou e os que ela recusou. Um recusado fica guardado até ser corrigido ou descartado.
+let envios = [], corrige = null; try { envios = JSON.parse(guarda.get('envios')) || []; } catch {}
+const poeEnvios = l => { let n = 0; envios = l.filter(y => y.erro || ++n <= 30); guarda.set('envios', envios.length ? JSON.stringify(envios) : null); cabecaCon(); };
+const recusados = () => envios.filter(y => y.erro).length;
+const quem = x => x.campos ? `${x.op === 'apagar' ? 'Apagar ' : x.op === 'encerrar' ? 'Encerrar ' : ''}${x.op && x.op !== 'corrigir' ? x.antes : x.campos.nome || CAD[x.tipo].n}` : frase(x);
+const recibo = (x, erro) => poeEnvios([{id: x.id, txt: quem(x), hora: `${ddmm(iso(new Date()))} ${agora()}`, ...(erro ? {erro, x: {...x, avisou: undefined, tentou: undefined}} : {})}, ...envios.filter(y => y.id !== x.id)]);
+const recusou = (x, msg) => { recibo(x, msg); redesenha(); reabre(); toast(`Não foi para a planilha: ${quem(x)}`, 'Ver', () => telaEnvios(), 15000); };
+// Falha passageira do Google: tenta de novo sozinho.
+const passa = e => !e.msg || /lock|timeout|tempo limite|too many|muitas vezes|try again|tente novamente|temporar|serviço|service/i.test(e.msg);
+const semRede = e => { if (!e.msg) estado = 'off'; };
+const naFila = () => cadp.filter(x => !x.ok).length + fila.filter(x => !x.ok).length;
+const comFila = d => fila.filter(x => !x.cancela).reduce(aplica, cadp.filter(x => x.ano === d.ano).reduce(aplicaCad, arruma(structuredClone(d))));
+// Carteira: cada compra aparece uma vez no mês em que foi feita e as parcelas seguem nos próximos, igual ao que o app mostra ao lançar.
+function arruma(d) {
+  if (!d.carteira) return d; const l = d.meses.map(() => []);
+  d.meses.forEach((M, i) => M.cartao.forEach(c => {
+    const m = +c[0].slice(5, 7), aqui = +c[0].slice(0, 4) === d.ano, p = /^(\d+)\/(\d+)$/.exec(c[6]) || [0, 1, 1];
+    if (!(d.versao >= 8)) { if (aqui && m !== i + 1) return; if (!aqui) return l[i].push(c); }
+    for (let k = +p[1], j = i; k <= +p[2] && j < 12; k++, j++) l[j].push([j > i ? dataMais(c[0], j - i) : c[0], c[1], c[2], c[3], c[4], c[5], +p[2] > 1 ? `${k}/${p[2]}` : '']);
+  }));
+  d.meses.forEach((M, i) => M.cartao = l[i]); return d;
+}
+// A compra soma nas faturas certas pela regra da planilha: do dia do fechamento em diante, vai para a seguinte.
+function somaFatura(d, x, v) {
+  const c = d.cad && d.cad.itens && d.cad.itens.cartao.find(y => y.nome === x.cartao); if (!c) return;
+  const j = +x.data.slice(5, 7) + (+x.data.slice(8) >= +c.fecha ? 1 : 0) + (+c.vence <= +c.fecha ? 1 : 0);
+  for (let b = j; b < j + x.parcelas && b <= 13; b++) {
+    if (b >= 2) d.meses[b - 2].proxima += v; if (b > 12) continue;
+    const M = d.meses[b - 1], cat = 'Fatura ' + x.cartao, dt = `${d.ano}-${String(b).padStart(2, '0')}-${String(Math.min(+c.vence, 28)).padStart(2, '0')}`; M.fatura += v; let f = M.faturas.find(l => l[0] === x.cartao && l[1] === cat); if (!f) M.faturas.push(f = [x.cartao, cat, '', 0, dt, false, 'fatura']); f[3] = Math.round((f[3] + v) * 100) / 100;
+    if (f[2] === 'Pago') { const s = M.saidas.find(l => l[2] === x.cartao && l[1] === cat); if (s) s[4] = f[3]; M.saida += v; for (let k = b - 1; k < 12; k++) { d.meses[k].saldo -= v; if (k > b - 1) d.meses[k].inicial -= v; } continue; }
+    M.aPagar += v; const s = M.saidas.find(l => l[2] === x.cartao && l[1] === cat); if (s) s[4] = f[3]; else M.saidas.push([dt, cat, x.cartao, 'A pagar', f[3], '']);
+  }
+}
+// Renda fixa e conta de todo mês, nos meses em que valem e ainda não foram marcadas.
+function tiraFixo(d, k, y, de) {
+  const re = k === 'renda', w = re ? 'A receber' : 'A pagar';
+  d.meses.forEach((M, i) => { if (i + 1 < de) return; const lf = (re ? M.rendas : M.faturas) || [], a = lf.findIndex(l => l[0] === y.nome && l[1] === y.cat && !l[2]); if (a < 0) return; M[re ? 'aReceber' : 'aPagar'] -= lf[a][3]; lf.splice(a, 1); const lm = re ? M.entradas : M.saidas, b = lm.findIndex(l => l[2] === y.nome && l[1] === y.cat && l[3] === w); if (b >= 0) lm.splice(b, 1); });
+}
+const mesDe = (d, m, vazio) => !m ? vazio : +m.slice(0, 4) < d.ano ? 0 : +m.slice(0, 4) > d.ano ? 13 : +m.slice(5);
+function poeFixo(d, k, y) {
+  const re = k === 'renda', a = Math.max(1, mesDe(d, y.de, 1)), z = Math.min(12, mesDe(d, y.ate, 12));
+  for (let m = a; m <= z; m++) {
+    const M = d.meses[m - 1], lf = re ? M.rendas = M.rendas || [] : M.faturas, dt = `${d.ano}-${String(m).padStart(2, '0')}-${String(Math.min(+y.dia, new Date(d.ano, m, 0).getDate())).padStart(2, '0')}`; if (lf.some(l => l[0] === y.nome && l[1] === y.cat)) continue;
+    lf.push([y.nome, y.cat, '', +y.valor, dt, false, re ? 'renda' : 'conta']); (re ? M.entradas : M.saidas).push([dt, y.cat, y.nome, re ? 'A receber' : 'A pagar', +y.valor, '']); M[re ? 'aReceber' : 'aPagar'] += +y.valor;
+  }
+}
+// Mostra o cadastro na hora. A leitura seguinte da planilha traz a versão definitiva.
+function aplicaCad(d, x) {
+  const c = x.campos || {}, C = d.cad, I = C && C.itens, k = x.tipo, L = {cartao: d.cartoes, classe: d.gastos, entrada: d.rendas, grupo: C && C.grupos, banco: C && C.bancos, tipo: C && C.tipos, pessoa: C && C.pessoas}[k], v = Number(c.valor) || 0, mm = m => `${d.ano}-${String(m).padStart(2, '0')}`; if (!C) return d;
+  if (k === 'saldo') { const s = v - C.inicial; C.inicial = v; d.meses.forEach(m => { m.inicial += s; m.saldo += s; }); return d; }
+  if (k === 'guardar') { C.guardar = v; return d; }
+  if (x.op) {
+    const i = I ? I[k].findIndex(y => y.lin === x.lin && y.col === x.col && y.nome === x.antes) : -1, y = i >= 0 && I[k][i]; if (!y) return d;
+    const fx = k === 'renda' || k === 'fixa', era = {...y}, ini = Math.max(1, mesDe(d, y.de, 1));
+    if (x.op === 'encerrar') { y.ate = +c.mes ? mm(+c.mes) : ''; tiraFixo(d, k, era, +c.mes ? +c.mes + 1 : 13); poeFixo(d, k, y); }
+    if (fx && x.op === 'apagar') tiraFixo(d, k, era, 1);
+    const j = L ? L.indexOf(x.antes) : -1, f = k === 'invest' ? d.cofrinhos.findIndex(o => o.nome === x.antes) : -1;
+    if (x.op === 'apagar') { I[k].splice(i, 1); if (j >= 0) L.splice(j, 1); if (f >= 0) d.cofrinhos.splice(f, 1); }
+    if (x.op === 'corrigir') { Object.assign(y, c, {lin: y.lin, col: y.col}); if (fx) { tiraFixo(d, k, era, ini); poeFixo(d, k, y); } else d.meses.forEach(M => { const troca = (l, n) => l.forEach(z => { if (z[n] === x.antes) z[n] = c.nome; }); if (k === 'classe') { troca(M.saidas, 1); troca(M.cartao, 3); } if (k === 'entrada') troca(M.entradas, 1); if (k === 'cartao') { troca(M.cartao, 2); [M.faturas, M.saidas].forEach((l, n) => l.forEach(z => { if (z[1] === 'Fatura ' + x.antes) { z[1] = 'Fatura ' + c.nome; z[n ? 2 : 0] = c.nome; } })); } }); if (j >= 0) L[j] = c.nome; if (f >= 0) { Object.assign(d.cofrinhos[f], {nome: c.nome, inicial: Number(c.tinha) || 0, meta: Number(c.meta) || 0}); d.lancamentos.forEach(l => { if (l[1] === x.antes) l[1] = c.nome; }); } }
+    return d;
+  }
+  if (L && !L.includes(c.nome)) L.push(c.nome);
+  if (k === 'invest' && !d.cofrinhos.some(o => o.nome === c.nome)) d.cofrinhos.push({nome: c.nome, inicial: Number(c.tinha) || 0, meta: Number(c.meta) || 0});
+  if (k === 'renda' || k === 'fixa') { const velho = I && I[k].find(y => y.nome === c.nome && y.cat === c.cat && !y.ate); if (velho) { velho.ate = mm(+c.mes - 1); tiraFixo(d, k, velho, +c.mes); } poeFixo(d, k, {...c, de: mm(+c.mes), ate: ''}); }
+  if (I) I[k].push({...c, novo: true, de: c.mes ? mm(+c.mes) : '', ate: ''});
+  return d;
+}
 function aplica(d, x) {
   if (+x.data.slice(0, 4) !== d.ano) return aplicaResto(d, x);
   const i = +x.data.slice(5, 7) - 1, v = x.valor;
   if (x.tipo === 'cofrinho') {
-    d.lancamentos.push([x.data, x.categoria, x.movimento, v, x.quem]);
+    d.lancamentos.push([x.data, x.categoria, x.movimento, v, d.carteira ? '' : x.quem]);
     // Na Carteira, guardar tira da conta e retirar devolve.
     if (d.carteira && x.movimento !== REN) { const s = x.movimento === RET ? v : -v; for (let k = i; k < 12; k++) { d.meses[k].saldo += s; if (k > i) d.meses[k].inicial += s; } }
   }
+  else if (x.tipo === 'cartao' && d.carteira) { const n = x.parcelas, p = Math.round(v * 100 / n) / 100; for (let k = 0; k < n && i + k < 12; k++) d.meses[i + k].cartao.push([dataMais(x.data, k), x.quem || x.categoria, x.cartao, x.categoria, '', p, n > 1 ? `${k + 1}/${n}` : '']); somaFatura(d, x, p); }
   else if (x.tipo === 'cartao') { const n = x.parcelas, c = Math.round(v * 100), p = Math.floor(c / n); for (let k = 0; k < n && i + k < 12; k++) d.meses[i + k].cartao.push([dataMais(x.data, k), x.quem, x.cartao, x.categoria, x.quem, (k ? p : c - p * (n - 1)) / 100, n > 1 ? `${k + 1}/${n}` : '']); }
   else {
     const e = x.tipo === 'entrada' || x.tipo === 'renda', s = e ? v : -v, M = d.meses[i];
@@ -403,9 +474,9 @@ function aplica(d, x) {
       const f = (M.rendas || []).find(l => l[0] === x.cartao && l[1] === x.categoria && !l[2]), l = M.entradas.find(l => l[2] === x.cartao && l[1] === x.categoria && l[3] === 'A receber'); if (!f) return d;
       M.aReceber = Math.max(0, M.aReceber - f[3]); f[2] = 'Recebido'; f[3] = v; if (l) { l[3] = 'Recebido'; l[4] = v; }
     } else if (x.tipo === 'fatura') {
-      const fs = (M.faturas || []).filter(l => l[0] === x.cartao && (!d.carteira || l[1] === x.categoria)), f = fs.find(l => l[2] !== 'Pago') || fs[0], ls = M.saidas.filter(l => l[2] === x.cartao && l[1] === x.categoria), l = d.carteira ? ls.find(l => l[3] === 'A pagar') : ls[0], prev = l && d.carteira ? l[4] : v; if (f) { if (f[2] === 'Pago') return d; f[2] = 'Pago'; f[3] = v; f[5] = false; }
+      const fs = (M.faturas || []).filter(l => l[0] === x.cartao && (!d.carteira || l[1] === x.categoria)), f = fs.find(l => l[2] !== 'Pago') || fs[0], ls = M.saidas.filter(l => l[2] === x.cartao && l[1] === x.categoria), l = d.carteira ? ls.find(l => l[3] === 'A pagar') : ls[0], prev = l && d.carteira ? l[4] : v; if (d.carteira && f && !f[2] && f[6] === 'fatura') { M.fatura += v - prev; if (i) d.meses[i - 1].proxima += v - prev; } if (f) { if (f[2] === 'Pago') return d; f[2] = 'Pago'; f[3] = v; f[5] = false; }
       if (l) { if (l[3] === 'A pagar') M.aPagar = Math.max(0, M.aPagar - prev); l[3] = 'Pago'; if (d.carteira) l[4] = v; } else M.saidas.push([x.data, x.categoria, x.cartao, 'Pago', v, '']);
-    } else (e ? M.entradas : M.saidas).push([x.data, x.categoria, x.quem, e ? 'Recebido' : 'Pago', v, '']);
+    } else (e ? M.entradas : M.saidas).push([x.data, x.categoria, x.quem || (d.carteira ? x.categoria : ''), e ? 'Recebido' : 'Pago', v, '']);
     M[e ? 'entrada' : 'saida'] += v;
     for (let k = i; k < 12; k++) { d.meses[k].saldo += s; if (k > i) d.meses[k].inicial += s; }
   }
@@ -422,22 +493,33 @@ const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')
 const dataMais = (s, k) => { const [a, m, d] = s.split('-').map(Number), u = new Date(a, m + k, 0).getDate(); return iso(new Date(a, m - 1 + k, Math.min(d, u))); };
 let mandando = false;
 async function envia() {
-  if (mandando || exemplo || !url) return; mandando = true;
+  if (mandando || exemplo || !url) return; mandando = true; cabecaCon();
   try {
-    for (let x; (x = fila.find(y => !y.ok));) {
-      let r; try { r = await busca(url, {acao: 'lancar', ...x}); } catch (e) {
-        if (e.trava) break; if (!e.msg) { if (!x.avisou) { x.avisou = true; poeFila(fila); toast('Sem internet. Vou lançar assim que voltar.'); } break; }
-        poeFila(fila.filter(y => y !== x)); redesenha(); toast('Não lancei: ' + e.msg, 'Corrigir', () => abreLan(x), 15000); continue;
+    for (let x; (x = cadp.find(y => !y.ok));) {
+      const {id, ok, tentou, ...corpo} = x, tira = () => poeCadp(cadp.filter(y => y.id !== id)); x.tentou = true; poeCadp(cadp);
+      try { const r = await busca(url, {acao: 'cadastrar', ...corpo}); if (!r.cadastrado) throw Object.assign(new Error(), {msg: 'A ponte precisa ser atualizada.'}); }
+      catch (e) {
+        if (e.trava) return; if (passa(e)) return semRede(e);
+        // Reenvio de algo que já tinha chegado à planilha.
+        if (!(tentou && /já está cadastrado|A planilha mudou/.test(e.msg))) { tira(); recusou(x, e.msg); continue; }
       }
-      if (r.gravado !== x.id) { poeFila(fila.filter(y => y !== x)); redesenha(); toast('Não lancei: a ponte precisa ser atualizada.', 'Como', () => abreLan(x), 15000); break; }
-      x.ok = Date.now(); poeFila(fila); toast(`${frase(x)}: salvo na planilha`, 'Desfazer', () => desfaz(x));
+      x.ok = Date.now(); poeCadp(cadp); recibo(x); reabre();
     }
-  } finally { mandando = false; }
-  if (fila.some(x => x.ok)) atualiza();
+    for (let x; (x = fila.find(y => !y.ok));) {
+      x.indo = true; poeFila(fila); let r; try { r = await busca(url, {acao: 'lancar', ...x}); } catch (e) {
+        if (e.trava) break; if (passa(e)) { semRede(e); break; }
+        poeFila(fila.filter(y => y.id !== x.id)); recusou(x, e.msg); continue;
+      }
+      if (r.gravado !== x.id) { poeFila(fila.filter(y => y.id !== x.id)); recusou(x, 'A ponte precisa ser atualizada.'); break; }
+      x.ok = Date.now(); poeFila(fila); recibo(x); reabre(); if (x.cancela) await desfaz(x);
+    }
+  } finally { mandando = false; cabecaCon(); }
+  if (!naFila() && (fila.length || cadp.length)) atualiza();
 }
 const frase = x => x.tipo === 'renda' || x.tipo === 'fatura' && !/^fatura/i.test(x.categoria) ? `${x.cartao}, ${real.format(x.valor)}` : x.tipo === 'fatura' ? `${x.categoria}, ${real.format(x.valor)}` : `${real.format(x.valor)} ${x.tipo === 'cofrinho' ? `(${x.movimento.toLowerCase()})` : ''} em ${x.categoria}`.replace('  ', ' ');
 function redesenha() { let d = null; try { d = JSON.parse(guarda.get('dados')); } catch {} if (d && !exemplo) recebe(comFila(d)); }
 async function desfaz(x) {
+  const y = fila.find(z => z.id === x.id); if (y && !y.ok) { if (y.indo) { y.cancela = true; poeFila(fila); } else poeFila(fila.filter(z => z.id !== x.id)); redesenha(); return toast('Lançamento desfeito'); }
   try { await busca(url, {acao: 'desfazer', id: x.id}); poeFila(fila.filter(y => y.id !== x.id)); redesenha(); toast('Lançamento desfeito'); atualiza(); }
   catch (e) { toast(e.msg || 'Sem internet para desfazer. Tente de novo.', 'Tentar', () => desfaz(x)); }
 }
@@ -489,7 +571,7 @@ function usos() {
 const cartoesOp = (l, sel, f) => h('div', {class: 'ops'}, l.map(([k, n, sub, cor]) => h('button', {type: 'button', 'aria-pressed': String(sel === k), onclick: () => { f(k); segue(); }}, cor && h('i', {style: `background:var(${cor})`}), h('span', null, h('b', null, n), sub && h('small', null, sub)), h('em', {'aria-hidden': 'true'}, '›'))));
 const TELAS = {
   tipo: () => ['O que você quer lançar?', h('div', null, cartoesOp([['saida', 'Saída', 'Gastei ou paguei algo', '--s2'], ['entrada', 'Entrada', 'Recebi dinheiro', '--s3'], ['cofrinho', D.carteira ? 'Investimento' : 'Cofrinho', 'Guardei ou retirei', '--s7'],
-    D.carteira ? ['fatura', 'Paguei uma conta', 'Fatura do cartão ou conta de todo mês', '--s1'] : ['fatura', 'Paguei a fatura', 'Marcar a fatura do cartão como paga', '--s1'], ...(D.meses.some(m => (m.rendas || []).length) ? [['renda', 'Recebi a renda fixa', 'Salário e outras cadastradas no Menu', '--s4']] : [])], ['conta', 'cartao'].includes(L.tipo) ? 'saida' : L.tipo, k => { if (k === 'saida' && ['conta', 'cartao'].includes(L.tipo)) return; if (k !== L.tipo) { L.categoria = L.cartao = ''; L.sug = []; if (!L.voz) L.valor = 0; L.fixo = false; } if (k !== 'saida') L.parcelas = 1; L.tipo = k; }), !L.voz && D.carteira && !exemplo && h('button', {type: 'button', class: 'largo', css: 'margin:12px 0 0', onclick: () => abreCad()}, 'Cadastrar cartão, salário, contas…'), !L.voz && h('button', {type: 'button', class: 'falar', onclick() { abreVoz(); ouve(); }}, mic(), h('span', null, h('b', null, 'Está com pressa?'), h('small', null, 'Fale aqui que nós lançamos para você.'))))],
+    D.carteira ? ['fatura', 'Paguei uma conta', 'Fatura do cartão ou conta de todo mês', '--s1'] : ['fatura', 'Paguei a fatura', 'Marcar a fatura do cartão como paga', '--s1'], ...(D.meses.some(m => (m.rendas || []).length) ? [['renda', 'Recebi a renda fixa', 'Salário e outras cadastradas no Menu', '--s4']] : [])], ['conta', 'cartao'].includes(L.tipo) ? 'saida' : L.tipo, k => { if (k === 'saida' && ['conta', 'cartao'].includes(L.tipo)) return; if (k !== L.tipo) { L.categoria = L.cartao = ''; L.sug = []; if (!L.voz) L.valor = 0; L.fixo = false; } if (k !== 'saida') L.parcelas = 1; L.tipo = k; }), !L.voz && h('button', {type: 'button', class: 'falar', onclick() { abreVoz(); ouve(); }}, mic(), h('span', null, h('b', null, 'Está com pressa?'), h('small', null, 'Fale aqui que nós lançamos para você.'))))],
   como: () => ['Como você pagou?', cartoesOp([['conta', 'Pix ou débito', 'Sai do saldo na hora', '--s3'], ['cartao', 'Cartão de crédito', 'Entra na fatura', '--s1']], L.tipo, k => { L.tipo = k; if (k === 'cartao') L.cartao = D.cartoes.length === 1 ? D.cartoes[0] : ''; if (k === 'conta') L.parcelas = 1; })],
   cartao: () => ['Qual cartão?', cartoesOp(D.cartoes.map((c, i) => [c, c, '', '--s' + (i % 8 + 1)]), L.cartao, k => { L.cartao = k; })],
   qual: () => {
@@ -513,11 +595,11 @@ const TELAS = {
     if (L.voz) {
       const sg = L.sug || [], o = entende.ordena(opcoes(), sg, usos()), perto = L.dito && sg.length ? `Mais próximas de “${L.dito}”` : sg.length ? 'Mais próximas de ' + sg[0] : 'Mais comuns';
       const toca = c => { L.categoria = c; L.todas = false; };
-      return [tit, h('div', null, h('p', {class: 'disse'}, perto + (L.todas ? ' primeiro' : '')), L.todas ? h('div', {class: 'grade'}, o.map(c => h('button', {type: 'button', 'aria-pressed': String(L.categoria === c), onclick() { toca(c); segue(); }}, c)))
+      return [tit, h('div', null, h('p', {class: 'disse'}, perto + (L.todas ? ' primeiro' : '')), L.todas ? escolhe(o, L.categoria, c => { toca(c); segue(); })
         : cartoesOp(o.slice(0, 4).map((c, i) => [c, c, '', '--s' + (i % 8 + 1)]), L.categoria, toca), !L.todas && o.length > 4 && h('button', {type: 'button', class: 'largo', onclick() { L.todas = true; tela(); }}, 'Ver mais'))];
     }
-    const o = opcoes(), t = L.todas || o.length <= 8 ? o : [...new Set([...(L.categoria ? [L.categoria] : []), ...o])].slice(0, 6);
-    return [tit, h('div', null, h('div', {class: 'grade' + (L.tipo === 'cofrinho' ? ' uma' : '')}, t.map(c => h('button', {type: 'button', 'aria-pressed': String(L.categoria === c), onclick() { L.categoria = c; L.todas = false; segue(); }}, c))), t.length < o.length && h('button', {type: 'button', class: 'largo', onclick() { L.todas = true; tela(0); }}, `Ver todas (${o.length})`))];
+    const o = opcoes(), curta = o.length <= 8 ? o : [...new Set([...(L.categoria ? [L.categoria] : []), ...o])].slice(0, 6);
+    return [tit, escolhe(o, L.categoria, c => { L.categoria = c; L.todas = false; segue(); }, {uma: L.tipo === 'cofrinho', curta})];
   },
   fim: () => {
     const a = String(D.ano), n = iso(new Date()), o = new Date(); o.setDate(o.getDate() - 1); const dias = [[n, 'Hoje'], [iso(o), 'Ontem']].filter(x => x[0].slice(0, 4) === a);
@@ -588,7 +670,7 @@ function entendeu(frase) {
   if (x.tipo === 'fatura' && !D.meses.some(m => (m.faturas || []).length)) return faltaPonte();
   L = {...novoLan(), ...x, voz: x.frase, auto: x.categoria, fora: x.data.slice(0, 4) !== String(D.ano) ? x.data : '', muda: true}; L.passo = caminho().find(p => falta[p]()); if (L.passo === 'fim') L.muda = false; tela();
 }
-$('#lan').addEventListener('close', () => { paraVoz(); K = null; document.body.classList.remove('lancando'); $('#app').inert = $('header').inert = $('#aviso').inert = false; marcaAba(); });
+$('#lan').addEventListener('close', () => { setTimeout(() => { if (!$('#lan').open) corrige = null; });paraVoz(); K = null; document.body.classList.remove('lancando'); $('#app').inert = $('header').inert = $('#aviso').inert = false; marcaAba(); });
 function tela(dir = 1) {
   const [tit, corpo, foco] = TELAS[L.passo](), c = caminho(), i = c.indexOf(L.passo), t = h('h2', {tabindex: -1}, tit);
   $('#lan').replaceChildren(h('div', {class: 'lt'}, i ? h('button', {type: 'button', class: 'ico', 'aria-label': 'Voltar', onclick: volta}, '‹') : h('span'), h('div', {class: 'prog', 'aria-hidden': 'true'}, h('i', {style: `width:${(i + 1) / c.length * 100}%`})), h('button', {type: 'button', class: 'ico', 'aria-label': 'Fechar', onclick: () => $('#lan').close()}, '✕')),
@@ -602,7 +684,7 @@ function manda(e) {
   L = null; $('#lan').close(); per = +x.data.slice(5, 7); catSel = null; const v = {cofrinho: 'investimentos', entrada: 'resumo', fatura: 'resumo', renda: 'resumo'}[x.tipo] || 'gastos'; if (vista !== v) abreAba(v); else scrollTo(0, 0);
   const n = aplica(structuredClone(D), x);
   if (exemplo) { recebe(n); return toast(`${frase(x)}: só no exemplo`); }
-  poeFila([...fila, x]); recebe(n); envia();
+  resolvido(); poeFila([...fila, x]); recebe(n); toast(frase(x), 'Desfazer', () => desfaz(x)); envia();
 }
 $('#mais').onclick = () => { if (guardaLan && L && !$('#lan').open) { mostraLan(); tela(0); } else abreLan(); };
 
@@ -626,13 +708,30 @@ const CAD = {
 };
 function abreCad(tipo, c, de) {
   if (!(D.versao >= 6)) return faltaPonte();
-  L = null; K = tipo ? {tipo, i: 0, de, c: c || (tipo === 'saldo' ? {valor: LST().inicial} : tipo === 'guardar' ? {valor: LST().guardar} : {})} : null; mostraLan(); telaCad();
+  L = null; K = tipo ? {tipo, i: 0, de: de || telaCarteira, c: c || (tipo === 'saldo' ? {valor: LST().inicial} : tipo === 'guardar' ? {valor: LST().guardar} : {})} : null; mostraLan(); telaCad();
 }
 function voltaCad() { if (!K) return abreLan(); if (K.i) { K.i--; return telaCad(-1); } const de = K.de; K = null; de ? de(-1) : telaCad(-1); }
+// Busca por nome, sem ligar para acento nem maiúscula. O que começa com o texto vem primeiro.
+const limpa = t => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+const acha = (l, q, nome = x => x) => { q = limpa(q); const f = l.filter(x => limpa(nome(x)).includes(q)), c = x => limpa(nome(x)).split(/\s+/).some(p => p.startsWith(q)) ? 0 : 1; return f.sort((a, b) => c(a) - c(b)); };
+function lupa(muda, id) {
+  const s = svg('svg', {viewBox: '0 0 24 24', 'aria-hidden': 'true'}); s.append(svg('circle', {cx: 10.5, cy: 10.5, r: 6.5}), svg('path', {d: 'M15.500 15.500 21 21'}));
+  const i = h('input', {type: 'search', id, placeholder: 'Buscar', 'aria-label': id ? null : 'Buscar', autocomplete: 'off', autocapitalize: 'off', enterkeyhint: 'search'}); i.oninput = () => muda(i.value); i.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); const b = i.closest('.busca').nextElementSibling.querySelector('button'); if (i.value.trim() && b) b.click(); } };
+  return h('div', {class: 'busca'}, s, i);
+}
+// Lista de escolha com lupa. curta: o que aparece antes de digitar.
+function escolhe(l, atual, pega, {uma, curta = l, id} = {}) {
+  const g = h('div'), pinta = q => { const r = q.trim() ? acha(l, q) : curta; g.replaceChildren(r.length ? h('div', {class: 'grade' + (uma ? ' uma' : '')}, r.map(c => h('button', {type: 'button', 'aria-pressed': String(atual === c), onclick: () => pega(c)}, c))) : h('p', {class: 'mut'}, 'Nada com esse nome.'), !q.trim() && curta.length < l.length && h('button', {type: 'button', class: 'largo', onclick() { curta = l; pinta(''); }}, `Ver todas (${l.length})`) || ''); };
+  pinta(''); return h('div', null, l.length > 6 && lupa(pinta, id), g);
+}
 function campoCad([k, t, rot, x], pronto) {
   let e; const id = 'k-' + k;
   if (t === 'txt') { e = h('input', {id, maxlength: 40, autocomplete: 'off', placeholder: x === 'Opcional' ? x : 'Ex.: ' + x, value: K.c[k] || ''}); e.oninput = () => { K.c[k] = e.value; pronto(); }; }
   else if (t === 'val') { const p = () => { e.value = K.c[k] ? real.format(K.c[k]) : ''; }; e = h('input', {id, inputmode: 'numeric', autocomplete: 'off', placeholder: 'R$ 0,00'}); p(); e.oninput = () => { K.c[k] = Number(e.value.replace(/\D/g, '').slice(-10)) / 100; p(); e.setSelectionRange(e.value.length, e.value.length); pronto(); }; }
+  else if (t === 'sel' && (x() || []).length > 6) {
+    e = h('div'); const abre = () => e.replaceChildren(escolhe(x(), K.c[k], c => { K.c[k] = c; fecha(); pronto(); }, {id})), fecha = () => e.replaceChildren(h('button', {type: 'button', id, class: 'escolhido', onclick() { abre(); $('#' + id).focus(); }}, h('b', null, K.c[k]), h('span', null, 'Trocar')));
+    if (!x().includes(K.c[k])) K.c[k] = ''; K.c[k] ? fecha() : abre();
+  }
   else { const l = t === 'dia' ? nomesD : t === 'mes' ? MESES.map((n, i) => [i + 1, n]) : (x() || []).map(n => [n, n]); if (t === 'mes' && !K.c[k]) K.c[k] = 1; e = h('select', {id}, h('option', {value: ''}, 'Escolha'), l.map(([v, n]) => h('option', {value: v}, n))); e.value = K.c[k] || ''; e.onchange = () => { K.c[k] = e.value; pronto(); }; if (!e.value) K.c[k] = ''; }
   return [h('p', {class: 'rot'}, h('label', {for: id}, rot)), e];
 }
@@ -641,24 +740,25 @@ function telaCad(dir = 1) {
   if (!T) corpo = h('div', {class: 'ops'}, Object.entries(CAD).filter(([, c]) => !c.novo).map(([k, c], i) => h('button', {type: 'button', onclick: () => abreCad(k)}, h('i', {style: `background:var(--s${i % 8 + 1})`}), h('span', null, h('b', null, c.n), h('small', null, c.s)), h('em', {'aria-hidden': 'true'}, '›'))));
   else {
     const b = h('button', {type: 'submit', class: 'forte largo', id: 'kb'}, ult ? 'Salvar' : 'Continuar'), er = h('p', {role: 'alert', id: 'ke', css: 'color:#b3261e'}), pronto = () => { er.textContent = ''; b.disabled = fs.some(([k, t, r, x]) => x !== 'Opcional' && !(t === 'val' && x === 0) && !String(K.c[k] || '').trim()); };
-    corpo = h('form', {onsubmit: e => { e.preventDefault(); if (b.disabled) return; if (!ult) { K.i++; return telaCad(); } salvaCad(b, er); }}, fs.flatMap(f => campoCad(f, pronto)), ult && T.obs && !K.item && h('p', {class: 'mut sm', css: 'margin-top:14px'}, T.obs), er, b); pronto();
+    corpo = h('form', {onsubmit: e => { e.preventDefault(); if (b.disabled) return; if (!ult) { K.i++; return telaCad(); } salvaCad(); }}, fs.flatMap(f => campoCad(f, pronto)), ult && T.obs && !K.item && h('p', {class: 'mut sm', css: 'margin-top:14px'}, T.obs), er, b); pronto();
   }
   quadro(T ? K.item ? 'Corrigir ' + K.item.nome : T.n : 'O que você quer cadastrar?', corpo, voltaCad, dir, T ? (K.i + 2) / (T.f.length + 1) * 100 : 15);
 }
+let viva = null; const reabre = () => { if (viva && $('#lan').open) { const y = $('#lan').scrollTop; viva(); $('#lan').scrollTop = y; } };
 function quadro(titulo, corpo, volta, dir = 1, prog) {
+  viva = null;
   const t = h('h2', {tabindex: -1}, titulo);
   $('#lan').replaceChildren(h('div', {class: 'lt'}, volta ? h('button', {type: 'button', class: 'ico', 'aria-label': 'Voltar', onclick: volta}, '‹') : h('span'), prog ? h('div', {class: 'prog', 'aria-hidden': 'true'}, h('i', {style: `width:${prog}%`})) : h('span'), h('button', {type: 'button', class: 'ico', 'aria-label': 'Fechar', onclick: () => $('#lan').close()}, '✕')),
-    h('div', {class: 'tela' + (dir > 0 ? ' ida' : ' vinda')}, t, corpo)); $('#lan').scrollTop = 0; t.focus();
+    h('div', {class: 'tela' + (dir > 0 ? ' ida' : dir ? ' vinda' : '')}, t, corpo)); $('#lan').scrollTop = 0; if (dir) t.focus();
 }
-async function salvaCad(b, er) {
-  const k = K, nome = CAD[k.tipo].n; b.disabled = true; b.textContent = 'Salvando…';
-  try { const r = await busca(url, {acao: 'cadastrar', tipo: k.tipo, campos: k.c, ano: D.ano, ...(k.item ? {op: 'corrigir', lin: k.item.lin, col: k.item.col, antes: k.item.nome} : {})}); if (!r.cadastrado) throw Object.assign(new Error(), {msg: 'A ponte precisa ser atualizada.'}); toast(`${r.cadastrado}: salvo no Menu`); if (k.de) await relê(); if (K === k) { K = null; k.de ? k.de(-1) : telaCad(-1); } if (!k.de) atualiza(); }
-  catch (e) { b.disabled = false; b.textContent = 'Salvar'; er.textContent = e.msg || `Sem internet. O cadastro (${nome}) não foi salvo.`; }
+// Entra na fila e a tela segue na hora. Se a planilha recusar, um aviso explica o motivo.
+function poeCad(x) { x = {id: Math.random().toString(36).slice(2, 10), ano: D.ano, ...x}; resolvido(); poeCadp([...cadp, x]); recebe(aplicaCad(structuredClone(D), x)); toast(`${x.campos.nome || x.antes || CAD[x.tipo].n}: ${{apagar: 'apagado', encerrar: 'fim ajustado', corrigir: 'corrigido'}[x.op] || 'cadastrado'}`); envia(); }
+function salvaCad() {
+  const k = K; poeCad({tipo: k.tipo, campos: {...k.c}, ...(k.item ? {op: 'corrigir', lin: k.item.lin, col: k.item.col, antes: k.item.nome} : {})}); K = null; k.de ? k.de(-1) : telaCad(-1);
 }
 
 // ---------- menu: carteira, perfil e senha ----------
 const linhaMenu = (cor, nome, sub, f) => h('button', {type: 'button', onclick: f}, h('i', {style: 'background:' + cor}), h('span', null, h('b', null, nome), h('small', null, sub)), h('em', {'aria-hidden': 'true'}, '›'));
-async function relê() { for (let i = 0; lendo && i < 100; i++) await new Promise(f => setTimeout(f, 200)); await atualiza(); }
 let perfil = {}; try { perfil = JSON.parse(disco.get('perfil')) || {}; } catch {}
 const rosto = () => perfil.foto ? h('img', {src: perfil.foto, alt: ''}) : perfil.nome ? h('b', null, perfil.nome.trim()[0].toUpperCase()) : (() => { const s = svg('svg', {viewBox: '0 0 24 24', 'aria-hidden': 'true'}); s.append(svg('circle', {cx: 12, cy: 8, r: 4}), svg('path', {d: 'M4 21c0-4.500 3.500-7 8-7s8 2.500 8 7'})); return s; })();
 function pintaPerfil() { $('#perfil').replaceChildren(rosto()); }
@@ -669,6 +769,7 @@ function abreMenu(dir = 1) {
     h('button', {type: 'button', onclick: () => telaPerfil()}, h('span', {class: 'rosto'}, rosto()), h('span', null, h('b', null, 'Meu perfil'), h('small', null, 'Foto e nome')), h('em', {'aria-hidden': 'true'}, '›')),
     linhaMenu('var(--s1)', 'Carteira', 'Cartões, salário, contas, cofrinhos', () => telaCarteira()),
     linhaMenu('var(--s7)', 'Senha', aberto ? 'Alterar ou tirar' : 'Criar uma senha para abrir o Vambora', () => telaSenha()),
+    url && linhaMenu(recusados() ? 'var(--s2)' : 'var(--s4)', 'Envios para a planilha', naFila() ? 'Subindo agora' : recusados() ? plural(recusados(), 'para corrigir', 'para corrigir') : 'Tudo salvo', () => telaEnvios()),
     linhaMenu('var(--s3)', 'Planilha ligada', url ? 'Ligada neste aparelho' : 'Ligar minha planilha', () => { $('#lan').close(); abreDlg(); }),
     aberto && linhaMenu('var(--s2)', 'Bloquear agora', 'Pede a senha para voltar', () => bloqueia())), null, dir);
 }
@@ -695,11 +796,11 @@ function telaCarteira(dir = 1) {
   if (!D.carteira || !(D.versao >= 7)) return faltaPonte();
   const I = LST().itens, vivos = l => l.filter(x => !x.ate || +x.ate.slice(5) >= hoje() && +x.ate.slice(0, 4) >= D.ano), tot = k => R(soma(vivos(I[k]).filter(x => !x.de || x.de <= `${D.ano}-${String(hoje()).padStart(2, '0')}`), x => x.valor)) + ' por mês';
   mostraLan(); quadro('Carteira', h('div', {class: 'ops'}, linhaMenu('var(--s3)', 'Saldo de janeiro', R(LST().inicial), () => abreCad('saldo', null, telaCarteira)), linhaMenu('var(--s7)', 'Quanto guardar por mês', R(LST().guardar), () => abreCad('guardar', null, telaCarteira)),
-    CARTEIRA.map(([k, n], i) => linhaMenu(`var(--s${i % 8 + 1})`, n, !I[k].length ? 'Nenhum ainda' : k === 'renda' || k === 'fixa' ? tot(k) : plural(I[k].length, 'cadastrado', 'cadastrados'), () => telaLista(k)))), () => abreMenu(-1), dir);
+    CARTEIRA.map(([k, n], i) => linhaMenu(`var(--s${i % 8 + 1})`, n, !I[k].length ? 'Nenhum ainda' : k === 'renda' || k === 'fixa' ? tot(k) : plural(I[k].length, 'cadastrado', 'cadastrados'), () => telaLista(k)))), () => abreMenu(-1), dir); viva = () => telaCarteira(0);
 }
 function telaLista(k, dir = 1) {
-  const l = LST().itens[k], volta = d => telaLista(k, d);
-  quadro(CARTEIRA.find(x => x[0] === k)[1], [h('button', {type: 'button', class: 'forte largo', css: 'margin:0 0 16px', onclick: () => abreCad(k, null, volta)}, 'Adicionar'), l.length ? h('div', {class: 'ops'}, l.map(x => linhaMenu(x.ate ? 'var(--s0)' : 'var(--s1)', x.nome, DIZ[k] ? DIZ[k](x) : 'Mudar o nome ou apagar', () => telaItem(k, x)))) : h('p', {class: 'mut'}, 'Nada cadastrado ainda.')], () => telaCarteira(-1), dir);
+  const l = LST().itens[k], volta = d => telaLista(k, d), linhas = q => (q.trim() ? acha(l, q, x => x.nome) : l).map(x => linhaMenu(x.ate ? 'var(--s0)' : 'var(--s1)', x.nome, DIZ[k] ? DIZ[k](x) : 'Mudar o nome ou apagar', () => x.novo ? toast('Acabou de entrar. Espere uns segundos para mudar') : telaItem(k, x))), ops = h('div', {class: 'ops'}, linhas('')), cx = l.length > 6 && lupa(q => { const r = linhas(q); ops.replaceChildren(...(r.length ? r : [h('p', {class: 'mut'}, 'Nada com esse nome.')])); });
+  quadro(CARTEIRA.find(x => x[0] === k)[1], [h('button', {type: 'button', class: 'forte largo', css: 'margin:0 0 16px', onclick: () => abreCad(k, null, volta)}, 'Adicionar'), cx, l.length ? ops : h('p', {class: 'mut'}, 'Nada cadastrado ainda.')], () => telaCarteira(-1), dir); viva = () => { if (!cx || !cx.lastChild.value) telaLista(k, 0); };
 }
 function telaItem(k, x, dir = 1) {
   const volta = d => telaLista(k, d), fixo = k === 'renda' || k === 'fixa', aqui = d => telaItem(k, x, d);
@@ -709,22 +810,31 @@ function telaItem(k, x, dir = 1) {
     fixo && linhaMenu('var(--s4)', x.ate ? 'Mudar o fim' : 'Encerrar', x.ate ? `Hoje termina em ${nomeMes(x.ate)}` : 'Escolher o último mês', () => telaFim(k, x, aqui)),
     linhaMenu('var(--s2)', 'Apagar', 'Só se ainda não foi usado', () => telaApaga(k, x, aqui)))], () => volta(-1), dir);
 }
-async function mudaItem(k, x, op, campos, b, er, feito) {
-  const rot = b.textContent; b.disabled = true; b.textContent = 'Salvando…';
-  try { await busca(url, {acao: 'cadastrar', tipo: k, op, lin: x.lin, col: x.col, antes: x.nome, campos, ano: D.ano}); toast(`${x.nome}: ${feito}`); await relê(); if (b.isConnected) telaLista(k, -1); }
-  catch (e) { b.disabled = false; b.textContent = rot; er.textContent = e.msg || 'Sem internet. Nada mudou.'; }
-}
+function mudaItem(k, x, op, campos) { poeCad({tipo: k, op, lin: x.lin, col: x.col, antes: x.nome, campos}); telaLista(k, -1); }
 function telaFim(k, x, volta) {
-  const s = h('select', {id: 'fm'}, h('option', {value: 0}, 'Sem data para terminar'), MESES.map((m, i) => h('option', {value: i + 1}, 'Até ' + m))), er = h('p', {role: 'alert', css: 'color:#b3261e'}), b = h('button', {type: 'submit', class: 'forte largo'}, 'Salvar'); s.value = x.ate ? +x.ate.slice(5) : hoje();
-  quadro('Até quando?', h('form', {onsubmit(e) { e.preventDefault(); if (!b.disabled) mudaItem(k, x, 'encerrar', {mes: +s.value}, b, er, 'salvo no Menu'); }}, h('p', {class: 'rot'}, h('label', {for: 'fm'}, 'Último mês de ' + x.nome)), s, er, b), () => volta(-1));
+  const s = h('select', {id: 'fm'}, h('option', {value: 0}, 'Sem data para terminar'), MESES.map((m, i) => h('option', {value: i + 1}, 'Até ' + m))), b = h('button', {type: 'submit', class: 'forte largo'}, 'Salvar'); s.value = x.ate ? +x.ate.slice(5) : hoje();
+  quadro('Até quando?', h('form', {onsubmit(e) { e.preventDefault(); mudaItem(k, x, 'encerrar', {mes: +s.value}); }}, h('p', {class: 'rot'}, h('label', {for: 'fm'}, 'Último mês de ' + x.nome)), s, b), () => volta(-1));
 }
 function telaApaga(k, x, volta) {
-  const er = h('p', {role: 'alert', css: 'color:#b3261e'}), b = h('button', {type: 'button', class: 'forte largo', onclick: () => mudaItem(k, x, 'apagar', {}, b, er, 'apagado do Menu')}, 'Apagar');
-  quadro(`Apagar ${x.nome}?`, [h('p', null, 'Sai do Menu da planilha. Se já foi usado em algum mês, eu aviso e não apago.'), er, b, h('button', {type: 'button', class: 'largo', css: 'margin-top:10px', onclick: () => volta(-1)}, 'Voltar')], () => volta(-1));
+  const b = h('button', {type: 'button', class: 'forte largo', onclick: () => mudaItem(k, x, 'apagar', {})}, 'Apagar');
+  quadro(`Apagar ${x.nome}?`, [h('p', null, 'Sai do Menu da planilha. Se já foi usado em algum mês, eu aviso e ele volta para a lista.'), b, h('button', {type: 'button', class: 'largo', css: 'margin-top:10px', onclick: () => volta(-1)}, 'Voltar')], () => volta(-1));
+}
+
+// Um corrigido só sai dos recusados quando o novo entra na fila.
+function resolvido() { if (corrige) poeEnvios(envios.filter(y => y.id !== corrige)); corrige = null; }
+function telaEnvios(dir = 1) {
+  L = K = null; mostraLan(); const esp = [...cadp, ...fila].filter(x => !x.ok), er = envios.filter(y => y.erro), ok = envios.filter(y => !y.erro), item = (cor, a, b, ...f) => h('div', {class: 'env'}, h('i', {style: 'background:' + cor}), h('span', null, h('b', null, a), h('small', null, b)), ...f);
+  const refaz = y => { const x = y.x; if (x.campos && x.op) { corrige = y.id; const {id, ok, ...o} = x; poeCad(o); return telaEnvios(0); } x.campos ? abreCad(x.tipo, {...x.campos}, telaEnvios) : abreLan(x); corrige = y.id; };
+  quadro('Envios para a planilha', [
+    er.length > 0 && [h('p', {class: 'rot'}, 'Não entraram'), er.map(y => item('var(--s2)', y.txt, y.erro, h('div', {class: 'acts'}, h('button', {type: 'button', class: 'forte', onclick: () => refaz(y)}, y.x.op ? 'Tentar de novo' : 'Corrigir'), h('button', {type: 'button', onclick() { poeEnvios(envios.filter(z => z.id !== y.id)); telaEnvios(0); }}, 'Descartar'))))],
+    esp.length > 0 && [h('p', {class: 'rot'}, 'Subindo agora'), esp.map(x => item('var(--s1)', quem(x), 'Guardado aqui, indo para a planilha'))],
+    ok.length > 0 && [h('p', {class: 'rot'}, 'Salvos na planilha'), ok.map(y => item('var(--s3)', y.txt, 'Confirmado em ' + y.hora))],
+    !envios.length && !esp.length && h('p', {class: 'mut'}, 'Nada enviado por este aparelho ainda.')].filter(Boolean).flat(2), () => abreMenu(-1), dir); viva = () => telaEnvios(0);
 }
 
 // ---------- senha ----------
-const campoSenha = (id, rot, novo) => [h('p', {class: 'rot'}, h('label', {for: id}, rot)), h('input', {id, type: 'password', autocomplete: novo ? 'new-password' : 'current-password', maxlength: 60})];
+const TECLADO = {inputmode: 'numeric', pattern: '[0-9]*'};
+const campoSenha = (id, rot, novo) => [h('p', {class: 'rot'}, h('label', {for: id}, rot)), h('input', {id, type: 'password', autocomplete: novo ? 'new-password' : 'current-password', maxlength: 60, ...(novo || aberto && aberto.num ? TECLADO : {})})];
 function telaSenha(dir = 1) {
   const volta = () => abreMenu(-1);
   if (exemplo) return quadro('Senha', [h('p', null, 'Ligue a sua planilha antes de criar a senha.'), h('button', {type: 'button', class: 'forte largo', onclick() { $('#lan').close(); abreDlg(); }}, 'Ligar planilha')], volta, dir);
@@ -734,9 +844,9 @@ function telaSenha(dir = 1) {
 }
 function formSenha(tit, volta, dir) {
   const tirar = tit === 'Tirar a senha', tinha = !!aberto, er = h('p', {role: 'alert', css: 'color:#b3261e'}), b = h('button', {type: 'submit', class: 'forte largo'}, tirar ? 'Tirar senha' : 'Salvar senha');
-  quadro(tit, h('form', {async onsubmit(e) {
+  quadro(tit, h('form', {novalidate: '', async onsubmit(e) {
     e.preventDefault(); if (b.disabled) return; er.textContent = ''; const v = i => $('#' + i) ? $('#' + i).value : '';
-    if (!tirar && v('s1').length < 6) return er.textContent = 'Use pelo menos 6 letras ou números.';
+    if (!tirar && !/^\d{6,}$/.test(v('s1'))) return er.textContent = 'Use só números, pelo menos 6.';
     if (!tirar && v('s1') !== v('s2')) return er.textContent = 'As duas senhas não são iguais.';
     const rot = b.textContent; b.disabled = true; b.textContent = 'Salvando…';
     try {
@@ -745,7 +855,7 @@ function formSenha(tit, volta, dir) {
       else { const n = await derivar(v('s1'), novoSal()); await busca(url, {acao: 'senha', nova: n.chave, sal: n.sal}); await poeCofre(n); toast(tinha ? 'Senha alterada' : 'Senha criada'); }
       if (b.isConnected) abreMenu(-1);
     } catch (x) { er.textContent = x.msg || (x.trava ? x.trava.erro : 'Sem internet. A senha não mudou.'); b.disabled = false; b.textContent = rot; }
-  }}, tinha && campoSenha('s0', 'Senha atual'), !tirar && [campoSenha('s1', tinha ? 'Senha nova' : 'Senha', true), campoSenha('s2', 'Repita a senha', true), h('p', {class: 'mut sm'}, 'Pelo menos 6 letras ou números. O Vambora pede a senha ao abrir e depois de 5 minutos fora dele.')].flat(), er, b), volta, dir);
+  }}, tinha && campoSenha('s0', 'Senha atual'), !tirar && [campoSenha('s1', tinha ? 'Senha nova' : 'Senha', true), campoSenha('s2', 'Repita a senha', true), h('p', {class: 'mut sm'}, 'Só números, pelo menos 6. O Vambora pede a senha ao abrir e depois de 5 minutos fora dele.')].flat(), er, b), volta, dir);
 }
 async function poeCofre(n) { n.d = {}; for (const k of SIGILO) { const v = guarda.get(k); if (v !== null) n.d[k] = v; } aberto = n; await gravaCofre(); if (temCofre()) for (const k of SIGILO) disco.set(k, null); }
 function semCofre() { const d = aberto ? aberto.d : {}; aberto = null; disco.set('cofre', null); for (const k of SIGILO) disco.set(k, d[k] === undefined ? null : d[k]); }
@@ -753,9 +863,9 @@ function esquece() { aberto = null; for (const k of ['cofre', ...SIGILO]) disco.
 // Tela que cobre tudo até a senha certa. r: a ponte pediu a senha (aparelho novo ou senha trocada em outro lugar). novo: endereço ainda não ligado.
 let pedindo = false;
 function pedeSenha(r, novo) {
-  if (pedindo) return; pedindo = true; const alvo = novo || url, T = $('#tranca'), er = h('p', {role: 'alert'}), i = h('input', {id: 'st', type: 'password', autocomplete: 'current-password', maxlength: 60, 'aria-label': 'Senha', placeholder: 'Senha'}), b = h('button', {type: 'submit', class: 'largo'}, 'Entrar'); if (r && r.espera) er.textContent = r.erro;
+  if (pedindo) return; pedindo = true; const alvo = novo || url, T = $('#tranca'), er = h('p', {role: 'alert'}), cof = !r && JSON.parse(disco.get('cofre')), letras = cof && !cof.num, i = h('input', {id: 'st', type: 'password', autocomplete: 'current-password', maxlength: 60, ...(letras ? {} : TECLADO), 'aria-label': 'Senha', placeholder: 'Senha'}), b = h('button', {type: 'submit', class: 'largo'}, 'Entrar'); if (r && r.espera) er.textContent = r.erro;
   const sai = () => { pedindo = false; T.hidden = true; T.replaceChildren(); document.body.classList.remove('travado'); };
-  T.replaceChildren(h('form', {async onsubmit(e) {
+  T.replaceChildren(h('form', {novalidate: '', async onsubmit(e) {
     e.preventDefault(); if (b.disabled || !i.value) return; er.textContent = ''; b.disabled = true; b.textContent = 'Abrindo…';
     try {
       if (!r) { const a = await abreCofre(i.value); aberto = a; sai(); comeca(); return; }
@@ -763,7 +873,7 @@ function pedeSenha(r, novo) {
       if (novo) { url = novo; exemplo = false; } a.d = {}; for (const k of SIGILO) { const v = aberto ? aberto.d[k] : disco.get(k); if (v !== null && v !== undefined) a.d[k] = v; }
       a.d.url = alvo; a.d.dados = JSON.stringify(n); a.d.hora = agora(); aberto = a; await gravaCofre(); if (temCofre()) for (const k of SIGILO) disco.set(k, null); sai(); comeca();
     } catch (x) { if (x.trava) r = x.trava; er.textContent = x.trava ? x.trava.erro : r ? x.msg || 'Sem internet. Tente de novo.' : 'Senha errada'; b.disabled = false; b.textContent = 'Entrar'; i.select(); }
-  }}, h('div', {class: 'rosto grande'}, rosto()), h('h2', null, perfil.nome ? 'Olá, ' + perfil.nome : 'Vambora'), r && !r.espera && h('p', null, aberto ? 'A senha foi trocada. Digite a nova.' : 'Esta planilha tem senha.'), i, er, b, novo ? h('button', {type: 'button', class: 'lk', onclick: sai}, 'Voltar') : h('button', {type: 'button', class: 'lk', onclick: esqueci}, 'Esqueci a senha')));
+  }}, h('div', {class: 'rosto grande'}, rosto()), h('h2', null, perfil.nome ? 'Olá, ' + perfil.nome : 'Vambora'), r && !r.espera && h('p', null, aberto ? 'A senha foi trocada. Digite a nova.' : 'Esta planilha tem senha.'), i, er, b, r && h('button', {type: 'button', class: 'lk', onclick(e) { i.removeAttribute('inputmode'); i.removeAttribute('pattern'); e.target.remove(); i.focus(); }}, 'Minha senha tem letras'), novo ? h('button', {type: 'button', class: 'lk', onclick: sai}, 'Voltar') : h('button', {type: 'button', class: 'lk', onclick: esqueci}, 'Esqueci a senha')));
   T.hidden = false; document.body.classList.add('travado'); document.querySelectorAll('dialog[open]').forEach(d => { if (d.id !== 'lan' || !r) d.close(); }); i.focus();
   function esqueci() {
     T.replaceChildren(h('div', null, h('h2', null, 'Esqueci a senha'), h('ol', null, h('li', null, 'No computador, abra o projeto do Vambora em script.google.com.'), h('li', null, 'No alto, escolha a função zerarSenha e clique em Executar.'), h('li', null, 'Volte aqui, toque em Recomeçar e cole de novo o endereço da planilha.')), h('p', null, 'Sua planilha não muda. Só se perde o que foi lançado sem internet e ainda não chegou nela.'),
@@ -772,7 +882,7 @@ function pedeSenha(r, novo) {
 }
 async function bloqueia() {
   if (!aberto || pedindo) return; const a = aberto; a.fechando = true; if (sujo) await escreve; if (aberto !== a) return;
-  if ($('#lan').open) $('#lan').close(); L = null; guardaLan = false; aberto = null; url = null; exemplo = true; fila = []; apelidos = {}; anoSel = 0; hora = ''; $('#toasts').replaceChildren(); inicio(DEMO()); pedeSenha();
+  if ($('#lan').open) $('#lan').close(); L = null; guardaLan = false; aberto = null; url = null; exemplo = true; fila = []; cadp = []; envios = []; apelidos = {}; anoSel = 0; hora = ''; $('#toasts').replaceChildren(); inicio(DEMO()); pedeSenha();
 }
 let saiu = 0; addEventListener('visibilitychange', () => { if (document.hidden) saiu = Date.now(); else if (saiu && Date.now() - saiu > 3e5) bloqueia(); });
 $('#perfil').onclick = () => abreMenu(); pintaPerfil();
@@ -800,9 +910,12 @@ function comeca() {
   url = guarda.get('url'); exemplo = !url; anoSel = +guarda.get('ano') || 0;
   try { fila = JSON.parse(guarda.get('fila')) || []; } catch { fila = []; }
   try { apelidos = JSON.parse(guarda.get('apelidos')) || {}; } catch { apelidos = {}; }
+  try { cadp = JSON.parse(guarda.get('cadp')) || []; } catch { cadp = []; }
+  try { envios = JSON.parse(guarda.get('envios')) || []; } catch { envios = []; }
   let salvo = null; if (url) try { salvo = JSON.parse(guarda.get('dados')); } catch {}
   if (url && !salvo) { url = null; exemplo = true; guarda.set('url', null); }
   hora = exemplo ? '' : guarda.get('hora') || ''; inicio(salvo && url ? comFila(salvo) : DEMO()); envia(); atualiza();
 }
 comeca(); if (temCofre()) pedeSenha();
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
