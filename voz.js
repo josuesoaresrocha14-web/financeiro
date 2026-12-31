@@ -186,7 +186,7 @@ const entende = (() => {
         return m;
       }).filter(m => m.s).sort((a, b) => Math.abs(a.s - b.s) < 1e-9 ? a.pos - b.pos : b.s - a.s);
     }
-    const gastos = D.gastos.filter(c => !/^fatura/i.test(c) && /[\p{L}\d]/u.test(c)), cofs = D.cofrinhos.map(c => c.nome), pessoas = new Set(D.cartoes.flatMap(c => pal(c))), cofPal = diz('cofrinho|cofrinhos|caixinha');
+    const gastos = D.gastos.filter(c => !/^fatura/i.test(c) && /[\p{L}\d]/u.test(c)), cofs = D.cofrinhos.filter(c => !c.livre).map(c => c.nome), pessoas = new Set(D.cartoes.flatMap(c => pal(c))), cofPal = diz('cofrinho|cofrinhos|caixinha');
     const nomesCartao = c => new Set(pal(c + ' ' + D.meses.flatMap(m => (m.faturas || []).filter(f => f[0] === c).map(f => f[1])).filter((x, i, t) => t.indexOf(x) === i).join(' ')).map(w => w === 'minha' ? 'meu' : w).filter(w => !['fatura', 'cartao', 'credito'].includes(w)));
     function qualCartao(lista) {
       const p = lista.map(c => { const s = nomesCartao(c); return {c, k: [...s].filter(w => T.some(t => !t.uso && igual(t.n === 'minha' ? 'meu' : t.n, w))).length}; }).sort((a, b) => b.k - a.k);

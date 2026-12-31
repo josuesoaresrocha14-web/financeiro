@@ -1,4 +1,4 @@
-:root{color-scheme:light;--bg:#fff;--card:#fff;--soft:#eff1f4;--line:#e3e6ea;--ink:#16181d;--mut:#5c626d;--acc:#2b35f5;--raio:#ffd23f;--in:#00b894;--out:#f47230;--s0:#aab0ba;--s1:#257de0;--s2:#f47230;--s3:#00b894;--s4:#f2a600;--s5:#ee7fac;--s6:#008a17;--s7:#6a4ce2;--s8:#ec4647;--c0:#257de0;--c1:#f2a600;--c2:#6a4ce2;--c3:#00b894;--t:'Hanken Grotesk',-apple-system,system-ui,sans-serif;--ease:cubic-bezier(.22,.8,.25,1)}
+:root{color-scheme:light;--bg:#fff;--card:#fff;--soft:#eff1f4;--line:#e3e6ea;--ink:#16181d;--mut:#5c626d;--acc:#2b35f5;--raio:#ffd23f;--in:#00b894;--out:#f47230;--s0:#aab0ba;--s1:#257de0;--s2:#f47230;--s3:#00b894;--s4:#f2a600;--s5:#ee7fac;--s6:#008a17;--s7:#6a4ce2;--s8:#ec4647;--c0:#257de0;--c1:#f2a600;--c2:#6a4ce2;--c3:#00b894;--c4:#7a8499;--c5:#e0567a;--c6:#2a9db0;--c7:#9a7b4f;--t:'Hanken Grotesk',-apple-system,system-ui,sans-serif;--ease:cubic-bezier(.22,.8,.25,1)}
 *{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Figtree,-apple-system,system-ui,sans-serif;-webkit-tap-highlight-color:transparent;overflow-x:clip}
 button,input{font:inherit;color:inherit}button{border:0;cursor:pointer;background:var(--soft);border-radius:10px;min-height:44px;padding:8px 14px;font-weight:600}
@@ -65,7 +65,7 @@ dialog{background:var(--card);color:var(--ink);border:1px solid var(--line);bord
 @media(min-width:860px){#lan{top:16px;margin:0 auto;width:460px;height:min(720px,calc(100dvh - 110px));padding-bottom:20px;border-radius:22px;box-shadow:0 0 0 100vmax rgba(20,30,50,.45)}}
 .ops button:disabled{opacity:1;background:var(--soft);border-color:transparent;cursor:default}.ops button:disabled b{color:var(--mut)}
 /* a cor do Vambora: topo e destaque em azul elétrico, raio amarelo */
-header{background:var(--acc);color:#fff;border:0}h1{display:flex;align-items:center;gap:7px}h1 span{color:rgba(255,255,255,.8)}h1 svg{width:20px;height:22px;fill:var(--raio);stroke:var(--raio);flex:none}
+header{background:var(--acc);color:#fff;border:0}h1{display:flex;align-items:center;gap:7px}h1 #ano{all:unset;color:rgba(255,255,255,.8);font-weight:400;border-radius:8px}h1 #ano:not(:disabled){cursor:pointer;padding:9px 10px;margin:-9px 0;color:#fff;text-decoration:underline;text-underline-offset:4px}h1 #ano:focus-visible{outline:3px solid #fff}h1 svg{width:20px;height:22px;fill:var(--raio);stroke:var(--raio);flex:none}
 header :focus-visible{outline-color:#fff}header .con{background:rgba(255,255,255,.16)}.con i{background:#fff}.con.on i{background:#6ff2bf}.con.off i{background:#ffd23f}
 #meses button{color:rgba(255,255,255,.88)}#meses button[aria-pressed=true]{background:#fff;color:var(--acc)}
 .abre{position:relative;color:#fff;padding:2px 2px 26px}.abre .mut,.abre p{color:rgba(255,255,255,.9)}.abre::before{content:'';position:absolute;z-index:-1;top:-420px;bottom:0;left:calc(50% - 50vw);right:calc(50% - 50vw);background:var(--acc);border-radius:0 0 28px 28px}
