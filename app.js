@@ -37,7 +37,7 @@ const mov = (i, tipo, cof) => soma(D.lancamentos.filter(l => l[2] === tipo && (!
 const DEP = 'Depósito', RET = 'Retirada', REN = 'Rendimento';
 const liquido = (i, cof) => mov(i, DEP, cof) - mov(i, RET, cof) + mov(i, REN, cof);
 const saldoCof = (c, ate) => { let s = c.inicial; for (let i = 0; i < ate; i++) s += liquido(i, c.nome); return Math.round(s * 100) / 100; };
-const fim = () => per || 12;
+const fim = () => per || 12, corInv = k => 'var(--c' + k % 8 + ')';
 const renda = is => soma(is, i => D.meses[i].entrada);
 const taxa = is => { const r = renda(is); return r > 0 ? soma(is, i => mov(i, DEP)) / r * 100 : null; };
 
@@ -151,17 +151,17 @@ const telas = {
       partes.sd = cartaoG('Seu saldo ao longo do ano', 'Quanto você tinha no fim de cada mês.', ''),
       h('section', {class: 'larga'}, h('h2', null, 'Faturas dos cartões'), partes.ft = h('div'))],
     muda() {
-      const is = idx(per), ult = Math.max(hoje(), 1 + D.meses.reduce((u, m, i) => m.entradas.length + m.saidas.length ? i : u, 0)), m = D.meses[(per || ult) - 1], e = renda(is), s = soma(is, i => D.meses[i].saida), tx = taxa(is);
+      const is = idx(per), ult = Math.max(hoje(), 1 + D.meses.reduce((u, m, i) => m.entradas.some(l => !D.carteira || l[3] !== 'A receber') || m.saidas.some(l => !D.carteira || l[3] !== 'A pagar') ? i : u, 0)), m = D.meses[(per || ult) - 1], e = renda(is), s = soma(is, i => D.meses[i].saida), tx = taxa(is);
       poe('#her', per ? 'Saldo no fim de ' + MESES[per - 1] : 'Saldo atual'); heroi(m.saldo);
       const ap = soma(is, i => D.meses[i].aPagar), ar = soma(is, i => D.meses[i].aReceber);
       poe('#hes', ap || ar ? [ap && `${R(ap)} a pagar`, ar && `${R(ar)} a receber`].filter(Boolean).join(' · ') : 'Nada pendente ' + quando());
-      numero($('#q1'), e); numero($('#q2'), s); numero($('#q3'), e - s); numero($('#q4'), soma(is, i => mov(i, DEP)));
-      poe('#q3s', e ? pct((e - s) / e * 100) + ' da renda' : ''); poe('#q4s', tx === null ? 'nos cofrinhos' : pct(tx) + ' da renda');
+      numero($('#q1'), e); numero($('#q2'), s); const sb = D.carteira ? e - s - soma(is, i => mov(i, DEP) - mov(i, RET)) : e - s; numero($('#q3'), sb); numero($('#q4'), soma(is, i => mov(i, DEP)));
+      poe('#q3s', e ? pct(sb / e * 100) + ' da renda' : ''); poe('#q4s', tx === null ? D.carteira ? 'investido' : 'nos cofrinhos' : pct(tx) + ' da renda');
       poe('#q1s', plural(soma(is, i => D.meses[i].entradas.length), 'entrada', 'entradas')); poe('#q2s', e ? pct(s / e * 100) + ' da renda' : 'da conta');
-      const dp = soma(is, i => mov(i, DEP)), lv = Math.round((e - s - dp) * 100) / 100, fc = {'Gastou': ['var(--out)', s], 'Guardou nos cofrinhos': ['var(--s7)', dp], 'Ficou livre': ['var(--in)', Math.max(0, lv)]};
+      const dp = soma(is, i => mov(i, DEP)), lv = Math.round((e - s - dp) * 100) / 100, fc = {'Gastou': ['var(--out)', s], [D.carteira ? 'Guardou' : 'Guardou nos cofrinhos']: ['var(--s7)', dp], 'Ficou livre': ['var(--in)', Math.max(0, lv)]};
       pizza(partes.pf, e ? Object.fromEntries(Object.entries(fc).map(([n, x]) => [n, x[1]])) : {}, {cor: n => fc[n] ? fc[n][0] : CINZA, ordem: true, meio: {v: e, f: v => oculto ? 'R$ ••' : 'R$ ' + Math.round(v).toLocaleString('pt-BR')}, rot: 'entrou'});
       partes.pl.replaceChildren(...Object.entries(fc).map(([n, [c, v]]) => h('div', null, h('i', {css: 'background:' + c}), h('span', null, n), h('b', null, R(v)), h('small', null, e ? pct(v / e * 100) : ''))));
-      partes.pn.textContent = e && lv < 0 ? `Gastos e cofrinhos passaram do que entrou em ${R(-lv)}.` : '';
+      partes.pn.textContent = e && lv < 0 ? `Gastos e ${D.carteira ? 'investimentos' : 'cofrinhos'} passaram do que entrou em ${R(-lv)}.` : '';
       colunas(partes.es, {series: [{nome: 'Entrou', cor: 'var(--in)', vals: D.meses.map(x => x.entrada)}, {nome: 'Saiu', cor: 'var(--out)', vals: D.meses.map(x => x.saida)}]});
       colunas(partes.sd, {linha: true, ate: ult, series: [{nome: 'Saldo', cor: 'var(--s1)', vals: D.meses.map(x => x.saldo)}]});
       const k = (per || ult) - 1, f = [[MESES[k], m.fatura]]; f.push([k < 11 ? MESES[k + 1] : 'janeiro de ' + (D.ano + 1), m.proxima]);
@@ -199,17 +199,17 @@ const telas = {
   },
   investimentos: {
     monta: () => [abre('Total', 'he'),
-      h('section', {class: 'larga'}, h('h2', null, 'Seus cofrinhos'), h('p', {class: 'sub'}, 'Eles enchem quando você deposita e esvaziam quando você retira.'), partes.pt = h('div', {class: 'potes'}, D.cofrinhos.map((c, k) => pote(c, k))), PEDE && !gira.on && !calmo && h('button', {type: 'button', id: 'mov', class: 'mais', onclick: ligaMov}, 'Mexer com o celular')),
+      h('section', {class: 'larga'}, h('h2', null, D.carteira ? 'Seus investimentos' : 'Seus cofrinhos'), h('p', {class: 'sub'}, 'Eles enchem quando você deposita e esvaziam quando você retira.'), partes.pt = h('div', {class: 'potes'}, D.cofrinhos.map((c, k) => pote(c, k))), PEDE && !gira.on && !calmo && h('button', {type: 'button', id: 'mov', class: 'mais', onclick: ligaMov}, 'Mexer com o celular')),
       h('section', null, h('h2', null, 'Quanto da renda você guardou'), h('div', {class: 'aro'}, h('div', null, partes.aro = aro(), h('div', {class: 'pc', id: 'pc'})), h('p', {id: 'pct'}))),
-      partes.tx = cartaoG('% da renda guardada por mês', 'Depósitos nos cofrinhos ÷ o que entrou.', ''),
+      partes.tx = cartaoG('% da renda guardada por mês', D.carteira ? 'O que você guardou ÷ o que entrou.' : 'Depósitos nos cofrinhos ÷ o que entrou.', ''),
       h('div', {class: 'trio larga'}, quad('Depositou', 'i1', 'qe'), quad('Retirou', 'i2', 'qs'), quad('Rendeu', 'i3', 'qi'), quad('Resultado', 'i4', 'qb')),
-      partes.dr = cartaoG('Depósitos e retiradas', 'Para cima entra, para baixo sai.', '', legenda(D.cofrinhos.map((c, k) => [c.nome, `var(--c${k})`]))),
-      partes.ev = cartaoG('Guardado no fim de cada mês', 'Saldo somado dos cofrinhos.', '', legenda(D.cofrinhos.map((c, k) => [c.nome, `var(--c${k})`]))),
-      h('section', {class: 'larga'}, h('h2', null, 'Resumo por cofrinho'), partes.tb = h('div', {class: 'tb', css: 'margin-top:10px'})),
+      partes.dr = cartaoG('Depósitos e retiradas', 'Para cima entra, para baixo sai.', '', legenda(D.cofrinhos.map((c, k) => [c.nome, corInv(k)]))),
+      partes.ev = cartaoG('Guardado no fim de cada mês', D.carteira ? 'Saldo somado dos investimentos.' : 'Saldo somado dos cofrinhos.', '', legenda(D.cofrinhos.map((c, k) => [c.nome, corInv(k)]))),
+      h('section', {class: 'larga'}, h('h2', null, D.carteira ? 'Resumo por investimento' : 'Resumo por cofrinho'), partes.tb = h('div', {class: 'tb', css: 'margin-top:10px'})),
       h('section', {class: 'larga'}, h('h2', null, 'Movimentações'), partes.mv = h('div'))],
     muda() {
       const is = idx(per), sal = D.cofrinhos.map(c => saldoCof(c, fim())), t = soma(sal, x => x), dep = soma(is, i => mov(i, DEP)), ret = soma(is, i => mov(i, RET)), ren = soma(is, i => mov(i, REN)), e = renda(is), tx = taxa(is);
-      poe('#her', per ? 'Guardado no fim de ' + MESES[per - 1] : 'Guardado no Inter'); heroi(t);
+      poe('#her', per ? 'Guardado no fim de ' + MESES[per - 1] : D.carteira ? 'Total guardado' : 'Guardado no Inter'); heroi(t);
       const ini = soma(D.cofrinhos, c => c.inicial); poe('#hes', t - ini ? `${R(Math.abs(t - ini))} ${t > ini ? 'a mais' : 'a menos'} que no começo do ano` : 'Igual ao começo do ano');
       sal.forEach((v, k) => {
         const p = partes.pt.children[k], q = t > 0 ? Math.max(0, v) / t : 0, ant = p._s; p._s = v; numero(p.querySelector('.val'), v); p.querySelector('.fr').textContent = pct(q * 100) + ' do total';
@@ -217,24 +217,24 @@ const telas = {
         if (ant !== undefined && ant !== v && !partes._troca) { p.classList.remove('sobe', 'desce', 'mexe'); void p.offsetWidth; p.classList.add('mexe', v > ant ? 'sobe' : 'desce'); setTimeout(() => p.classList.remove('sobe', 'desce', 'mexe'), 3000); }
       });
       numero($('#pc'), tx, pct); const ar = partes.aro; anima(ar, [Math.min(100, tx || 0)], x => ar.lastChild.setAttribute('stroke-dasharray', `${x[0]} 100`));
-      poe('#pct', e ? `De ${R(e)} que entraram ${quando()}, ${R(dep)} foram para os cofrinhos.${ret ? ` Descontando as retiradas, ficaram ${R(dep - ret)} (${pct((dep - ret) / e * 100)}).` : ''}` : `Sem entradas lançadas ${quando()}, então ainda não dá para calcular.`);
+      poe('#pct', e ? `De ${R(e)} que entraram ${quando()}, ${R(dep)} foram para os ${D.carteira ? 'investimentos' : 'cofrinhos'}.${ret ? ` Descontando as retiradas, ficaram ${R(dep - ret)} (${pct((dep - ret) / e * 100)}).` : ''}` : `Sem entradas lançadas ${quando()}, então ainda não dá para calcular.`);
       colunas(partes.tx, {fmt: pct, eixo: v => v + '%', alt: 150, series: [{nome: 'Investido', cor: 'var(--s7)', vals: D.meses.map((_, i) => taxa([i]) || 0)}]});
       numero($('#i1'), dep); numero($('#i2'), ret); numero($('#i3'), ren); numero($('#i4'), dep - ret + ren);
       if (per > 1) { const df = dep - ret + ren - liquido(per - 2); poe('#i4s', df ? `${R(Math.abs(df))} ${df > 0 ? 'a mais' : 'a menos'} que em ${MESES[per - 2]}` : 'Igual a ' + MESES[per - 2]); } else poe('#i4s', 'depositou − retirou + rendeu');
       const cs = D.cofrinhos;
-      colunas(partes.dr, {pilha: true, series: [...cs.map((c, k) => ({nome: c.nome + ', depósito', cor: `var(--c${k})`, vals: D.meses.map((_, i) => mov(i, DEP, c.nome))})), ...cs.map((c, k) => ({nome: c.nome + ', retirada', cor: `var(--c${k})`, vals: D.meses.map((_, i) => -mov(i, RET, c.nome))}))]});
+      colunas(partes.dr, {pilha: true, series: [...cs.map((c, k) => ({nome: c.nome + ', depósito', cor: corInv(k), vals: D.meses.map((_, i) => mov(i, DEP, c.nome))})), ...cs.map((c, k) => ({nome: c.nome + ', retirada', cor: corInv(k), vals: D.meses.map((_, i) => -mov(i, RET, c.nome))}))]});
       const lim = Math.max(hoje(), 1 + D.lancamentos.reduce((u, l) => +l[0].slice(0, 4) === D.ano ? Math.max(u, +l[0].slice(5, 7) - 1) : u, 0));
-      colunas(partes.ev, {pilha: true, series: cs.map((c, k) => ({nome: c.nome, cor: `var(--c${k})`, vals: D.meses.map((_, i) => i < lim ? saldoCof(c, i + 1) : 0)}))});
+      colunas(partes.ev, {pilha: true, series: cs.map((c, k) => ({nome: c.nome, cor: corInv(k), vals: D.meses.map((_, i) => i < lim ? saldoCof(c, i + 1) : 0)}))});
       const lin = cs.map((c, k) => [c.nome, per ? saldoCof(c, per - 1) : c.inicial, soma(is, i => mov(i, DEP, c.nome)), soma(is, i => mov(i, RET, c.nome)), soma(is, i => mov(i, REN, c.nome)), sal[k]]); lin.push(['Total', ...[1, 2, 3, 4, 5].map(j => soma(lin, x => x[j]))]);
-      partes.tb.replaceChildren(h('table', null, h('thead', null, h('tr', null, ['Cofrinho', 'Começo', 'Depósitos', 'Retiradas', 'Rendimento', 'Saldo'].map(c => h('th', {scope: 'col'}, c)))), h('tbody', null, lin.map(l => h('tr', null, l.map((c, j) => h(j ? 'td' : 'th', j ? null : {scope: 'row'}, j ? R(c) : c)))))));
-      itens(partes.mv, D.lancamentos.filter(l => is.some(i => noMes(l, i))).map((l, k) => ({l, k})).sort((a, b) => b.l[0].localeCompare(a.l[0]) || b.k - a.k).map(({l}) => ({d: l[0], nome: l[1], cor: `var(--c${D.cofrinhos.findIndex(c => c.nome === l[1])})`, sub: [l[2], l[4]].filter(Boolean).join(' · '), v: l[3], sinal: l[2] === RET ? '− ' : '+ '})), 'Nenhuma movimentação ' + quando() + '.');
+      partes.tb.replaceChildren(h('table', null, h('thead', null, h('tr', null, [D.carteira ? 'Nome' : 'Cofrinho', 'Começo', 'Depósitos', 'Retiradas', 'Rendimento', 'Saldo'].map(c => h('th', {scope: 'col'}, c)))), h('tbody', null, lin.map(l => h('tr', null, l.map((c, j) => h(j ? 'td' : 'th', j ? null : {scope: 'row'}, j ? R(c) : c)))))));
+      itens(partes.mv, D.lancamentos.filter(l => is.some(i => noMes(l, i))).map((l, k) => ({l, k})).sort((a, b) => b.l[0].localeCompare(a.l[0]) || b.k - a.k).map(({l}) => ({d: l[0], nome: l[1], cor: corInv(D.cofrinhos.findIndex(c => c.nome === l[1])), sub: [l[2], l[4]].filter(Boolean).join(' · '), v: l[3], sinal: l[2] === RET ? '− ' : '+ '})), 'Nenhuma movimentação ' + quando() + '.');
     }
   }
 };
 function aro() { const s = svg('svg', {viewBox: '0 0 42 42', 'aria-hidden': 'true'}); s.append(svg('circle', {cx: 21, cy: 21, r: 15.915, style: 'stroke:var(--soft);stroke-width:5'}), svg('circle', {cx: 21, cy: 21, r: 15.915, 'stroke-dasharray': '0 100', transform: 'rotate(-90 21 21)', style: 'stroke:var(--s7);stroke-width:5'})); return s; }
 function pote(c, k) {
   const o = svg('svg', {viewBox: '0 0 800 10', preserveAspectRatio: 'none', 'aria-hidden': 'true'}); o.append(svg('path', {d: 'M0 5Q12.5 0 25 5' + Array.from({length: 31}, (_, i) => `T${50 + i * 25} 5`).join('') + 'V10H0Z'}));
-  return h('div', {class: 'pote', css: `--k:var(--c${k})`}, h('div', {class: 'vidro', 'aria-hidden': 'true'}, h('div', {class: 'den'}, h('div', {class: 'agua'}, o)), h('div', {class: 'gota'})), h('div', {class: 'nome'}, c.nome), h('div', {class: 'val'}), h('div', {class: 'sm mut fr'}));
+  return h('div', {class: 'pote', css: '--k:' + corInv(k)}, h('div', {class: 'vidro', 'aria-hidden': 'true'}, h('div', {class: 'den'}, h('div', {class: 'agua'}, o)), h('div', {class: 'gota'})), h('div', {class: 'nome'}, c.nome), h('div', {class: 'val'}), h('div', {class: 'sm mut fr'}));
 }
 // ---------- o líquido acompanha o celular ----------
 const gira = {on: false, ouve: false, alvo: 0, a: 0, v: 0, raf: 0, t: 0}, SENSOR = window.DeviceOrientationEvent, PEDE = !!SENSOR && typeof SENSOR.requestPermission === 'function';
@@ -291,6 +291,7 @@ async function mudaAno() {
 }
 $('#ano').onclick = mudaAno;
 function cabeca() {
+  $('#abas [data-v=investimentos]').lastChild.textContent = D.carteira ? 'Investimentos' : 'Cofrinhos';
   poe('#ano', D.ano); const oa = outroAno(), ba = $('#ano'); ba.disabled = !oa; ba.setAttribute('aria-label', oa ? `Ano ${D.ano}. Mudar para ${oa}` : `Ano ${D.ano}`); $('#meses').replaceChildren(...['Ano', ...MES].map((m, i) => h('button', {type: 'button', 'aria-pressed': per === i, onclick() { per = i; todos = false; catSel = null; cabeca(); troca(); }}, m)));
   const at = $('#meses [aria-pressed=true]'); $('#meses').scrollTo({left: at.offsetLeft - $('#meses').clientWidth / 2 + at.offsetWidth / 2, behavior: calmo ? 'auto' : 'smooth'});
   $('#olho').setAttribute('aria-pressed', oculto);
@@ -363,13 +364,20 @@ const comFila = d => fila.length ? fila.reduce(aplica, structuredClone(d)) : d;
 function aplica(d, x) {
   if (+x.data.slice(0, 4) !== d.ano) return aplicaResto(d, x);
   const i = +x.data.slice(5, 7) - 1, v = x.valor;
-  if (x.tipo === 'cofrinho') d.lancamentos.push([x.data, x.categoria, x.movimento, v, x.quem]);
+  if (x.tipo === 'cofrinho') {
+    d.lancamentos.push([x.data, x.categoria, x.movimento, v, x.quem]);
+    // Na Carteira, guardar tira da conta e retirar devolve.
+    if (d.carteira && x.movimento !== REN) { const s = x.movimento === RET ? v : -v; for (let k = i; k < 12; k++) { d.meses[k].saldo += s; if (k > i) d.meses[k].inicial += s; } }
+  }
   else if (x.tipo === 'cartao') { const n = x.parcelas, c = Math.round(v * 100), p = Math.floor(c / n); for (let k = 0; k < n && i + k < 12; k++) d.meses[i + k].cartao.push([dataMais(x.data, k), x.quem, x.cartao, x.categoria, x.quem, (k ? p : c - p * (n - 1)) / 100, n > 1 ? `${k + 1}/${n}` : '']); }
   else {
-    const e = x.tipo === 'entrada', s = e ? v : -v, M = d.meses[i];
-    if (x.tipo === 'fatura') {
-      const f = (M.faturas || []).find(l => l[0] === x.cartao), l = M.saidas.find(l => l[2] === x.cartao && l[1] === x.categoria); if (f) { if (f[2] === 'Pago') return d; f[2] = 'Pago'; f[3] = v; f[5] = false; }
-      if (l) { if (l[3] === 'A pagar') M.aPagar = Math.max(0, M.aPagar - v); l[3] = 'Pago'; } else M.saidas.push([x.data, x.categoria, x.cartao, 'Pago', v, '']);
+    const e = x.tipo === 'entrada' || x.tipo === 'renda', s = e ? v : -v, M = d.meses[i];
+    if (x.tipo === 'renda') {
+      const f = (M.rendas || []).find(l => l[0] === x.cartao && l[1] === x.categoria && !l[2]), l = M.entradas.find(l => l[2] === x.cartao && l[1] === x.categoria && l[3] === 'A receber'); if (!f) return d;
+      M.aReceber = Math.max(0, M.aReceber - f[3]); f[2] = 'Recebido'; f[3] = v; if (l) { l[3] = 'Recebido'; l[4] = v; }
+    } else if (x.tipo === 'fatura') {
+      const fs = (M.faturas || []).filter(l => l[0] === x.cartao && (!d.carteira || l[1] === x.categoria)), f = fs.find(l => l[2] !== 'Pago') || fs[0], ls = M.saidas.filter(l => l[2] === x.cartao && l[1] === x.categoria), l = d.carteira ? ls.find(l => l[3] === 'A pagar') : ls[0], prev = l && d.carteira ? l[4] : v; if (f) { if (f[2] === 'Pago') return d; f[2] = 'Pago'; f[3] = v; f[5] = false; }
+      if (l) { if (l[3] === 'A pagar') M.aPagar = Math.max(0, M.aPagar - prev); l[3] = 'Pago'; if (d.carteira) l[4] = v; } else M.saidas.push([x.data, x.categoria, x.cartao, 'Pago', v, '']);
     } else (e ? M.entradas : M.saidas).push([x.data, x.categoria, x.quem, e ? 'Recebido' : 'Pago', v, '']);
     M[e ? 'entrada' : 'saida'] += v;
     for (let k = i; k < 12; k++) { d.meses[k].saldo += s; if (k > i) d.meses[k].inicial += s; }
@@ -400,7 +408,7 @@ async function envia() {
   } finally { mandando = false; }
   if (fila.some(x => x.ok)) atualiza();
 }
-const frase = x => x.tipo === 'fatura' ? `${x.categoria}, ${real.format(x.valor)}` : `${real.format(x.valor)} ${x.tipo === 'cofrinho' ? `(${x.movimento.toLowerCase()})` : ''} em ${x.categoria}`.replace('  ', ' ');
+const frase = x => x.tipo === 'renda' || x.tipo === 'fatura' && !/^fatura/i.test(x.categoria) ? `${x.cartao}, ${real.format(x.valor)}` : x.tipo === 'fatura' ? `${x.categoria}, ${real.format(x.valor)}` : `${real.format(x.valor)} ${x.tipo === 'cofrinho' ? `(${x.movimento.toLowerCase()})` : ''} em ${x.categoria}`.replace('  ', ' ');
 function redesenha() { let d = null; try { d = JSON.parse(guarda.get('dados')); } catch {} if (d && !exemplo) recebe(comFila(d)); }
 async function desfaz(x) {
   try { await busca(url, {acao: 'desfazer', id: x.id}); poeFila(fila.filter(y => y.id !== x.id)); redesenha(); toast('Lançamento desfeito'); atualiza(); }
@@ -409,7 +417,7 @@ async function desfaz(x) {
 
 // Uma pergunta por tela. Cada resposta decide qual é a próxima, e só aparece o que falta.
 let L = null;
-const CAMINHO = {conta: ['tipo', 'como', 'valor', 'cat', 'fim'], cartao: ['tipo', 'como', 'cartao', 'valor', 'cat', 'fim'], saida: ['tipo', 'como', 'valor', 'cat', 'fim'], entrada: ['tipo', 'valor', 'cat', 'fim'], cofrinho: ['tipo', 'mov', 'cat', 'valor', 'fim'], fatura: ['tipo', 'qual', 'valor', 'fim'], fixa: ['tipo', 'qual', 'fim']};
+const CAMINHO = {conta: ['tipo', 'como', 'valor', 'cat', 'fim'], cartao: ['tipo', 'como', 'cartao', 'valor', 'cat', 'fim'], saida: ['tipo', 'como', 'valor', 'cat', 'fim'], entrada: ['tipo', 'valor', 'cat', 'fim'], cofrinho: ['tipo', 'mov', 'cat', 'valor', 'fim'], fatura: ['tipo', 'qual', 'valor', 'fim'], renda: ['tipo', 'qual', 'valor', 'fim'], fixa: ['tipo', 'qual', 'fim']};
 const caminho = () => { const c = CAMINHO[L.tipo === 'fatura' && L.fixo ? 'fixa' : L.tipo] || CAMINHO.saida; return L.fora && L.tipo !== 'fatura' ? [...c.slice(0, -1), 'data', 'fim'] : c; };
 const falta = {qual: () => !L.cartao, tipo: () => !L.tipo, como: () => !['conta', 'cartao'].includes(L.tipo), cartao: () => !D.cartoes.includes(L.cartao), mov: () => !L.movimento, valor: () => !L.valor, cat: () => !L.categoria, data: () => L.data.slice(0, 4) !== String(D.ano), fim: () => true};
 function faltaPonte() {
@@ -453,26 +461,28 @@ function usos() {
 }
 const cartoesOp = (l, sel, f) => h('div', {class: 'ops'}, l.map(([k, n, sub, cor]) => h('button', {type: 'button', 'aria-pressed': String(sel === k), onclick: () => { f(k); segue(); }}, cor && h('i', {style: `background:var(${cor})`}), h('span', null, h('b', null, n), sub && h('small', null, sub)), h('em', {'aria-hidden': 'true'}, '›'))));
 const TELAS = {
-  tipo: () => ['O que você quer lançar?', h('div', null, cartoesOp([['saida', 'Saída', 'Gastei ou paguei algo', '--s2'], ['entrada', 'Entrada', 'Recebi dinheiro', '--s3'], ['cofrinho', 'Cofrinho', 'Guardei ou retirei', '--s7'], ['fatura', 'Paguei a fatura', 'Marcar a fatura do cartão como paga', '--s1']], ['conta', 'cartao'].includes(L.tipo) ? 'saida' : L.tipo, k => { if (k === 'saida' && ['conta', 'cartao'].includes(L.tipo)) return; if (k !== L.tipo) { L.categoria = L.cartao = ''; L.sug = []; if (!L.voz) L.valor = 0; L.fixo = false; } if (k === 'entrada' || k === 'cofrinho' || k === 'fatura') L.parcelas = 1; L.tipo = k; }), !L.voz && h('button', {type: 'button', class: 'falar', onclick() { abreVoz(); ouve(); }}, mic(), h('span', null, h('b', null, 'Está com pressa?'), h('small', null, 'Fale aqui que nós lançamos para você.'))))],
+  tipo: () => ['O que você quer lançar?', h('div', null, cartoesOp([['saida', 'Saída', 'Gastei ou paguei algo', '--s2'], ['entrada', 'Entrada', 'Recebi dinheiro', '--s3'], ['cofrinho', D.carteira ? 'Investimento' : 'Cofrinho', 'Guardei ou retirei', '--s7'],
+    D.carteira ? ['fatura', 'Paguei uma conta', 'Fatura do cartão ou conta de todo mês', '--s1'] : ['fatura', 'Paguei a fatura', 'Marcar a fatura do cartão como paga', '--s1'], ...(D.meses.some(m => (m.rendas || []).length) ? [['renda', 'Recebi a renda fixa', 'Salário e outras cadastradas no Menu', '--s4']] : [])], ['conta', 'cartao'].includes(L.tipo) ? 'saida' : L.tipo, k => { if (k === 'saida' && ['conta', 'cartao'].includes(L.tipo)) return; if (k !== L.tipo) { L.categoria = L.cartao = ''; L.sug = []; if (!L.voz) L.valor = 0; L.fixo = false; } if (k !== 'saida') L.parcelas = 1; L.tipo = k; }), !L.voz && h('button', {type: 'button', class: 'falar', onclick() { abreVoz(); ouve(); }}, mic(), h('span', null, h('b', null, 'Está com pressa?'), h('small', null, 'Fale aqui que nós lançamos para você.'))))],
   como: () => ['Como você pagou?', cartoesOp([['conta', 'Pix ou débito', 'Sai do saldo na hora', '--s3'], ['cartao', 'Cartão de crédito', 'Entra na fatura', '--s1']], L.tipo, k => { L.tipo = k; if (k === 'cartao') L.cartao = D.cartoes.length === 1 ? D.cartoes[0] : ''; if (k === 'conta') L.parcelas = 1; })],
   cartao: () => ['Qual cartão?', cartoesOp(D.cartoes.map((c, i) => [c, c, '', '--s' + (i % 8 + 1)]), L.cartao, k => { L.cartao = k; })],
   qual: () => {
-    const m = +L.data.slice(5, 7), sel = h('select', {id: 'lm', 'aria-label': 'Mês da fatura'}, MESES.map((n, i) => h('option', {value: i + 1}, 'Fatura de ' + n))); sel.value = m;
+    const re = L.tipo === 'renda', C = D.carteira;
+    const m = +L.data.slice(5, 7), sel = h('select', {id: 'lm', 'aria-label': 'Mês'}, MESES.map((n, i) => h('option', {value: i + 1}, (re ? 'Renda de ' : C ? 'Contas de ' : 'Fatura de ') + n))); sel.value = m;
     sel.onchange = () => { L.data = `${D.ano}-${sel.value.padStart(2, '0')}-01`; L.cartao = ''; L.valor = 0; L.fixo = false; tela(0); };
-    const fs = (D.meses[m - 1].faturas || []).map((f, i) => { const paga = f[2] === 'Pago', nada = !paga && !f[5] && !f[3]; return h('button', {type: 'button', disabled: paga || nada ? '' : null, 'aria-pressed': String(L.cartao === f[0]), onclick() { const n = f[0] !== L.cartao; L.cartao = f[0]; L.categoria = f[1]; if (f[4]) L.data = f[4]; L.fixo = f[3] > 0; if (L.fixo) L.valor = f[3]; else if (n && !L.voz) L.valor = 0; segue(); }}, h('i', {style: `background:var(--s${i % 8 + 1})`}), h('span', null, h('b', null, f[1]), h('small', null, paga ? `Já está paga, ${real.format(f[3])}` : nada ? 'Nada para pagar neste mês' : `${f[3] ? real.format(f[3]) : 'Você digita o valor'}${f[4] ? `, vence dia ${+f[4].slice(8)}` : ''}`)), h('em', {'aria-hidden': 'true'}, paga ? '✓' : nada ? '' : '›')); });
-    return ['Qual fatura você pagou?', h('div', null, sel, h('div', {class: 'ops', style: 'margin-top:14px'}, fs))];
+    const fs = (D.meses[m - 1][re ? 'rendas' : 'faturas'] || []).map((f, i) => { const paga = f[2] === 'Pago' || f[2] === 'Recebido', nada = !paga && !f[5] && !f[3]; return h('button', {type: 'button', disabled: paga || nada ? '' : null, 'aria-pressed': String(L.cartao === f[0] && L.categoria === f[1]), onclick() { const n = f[0] !== L.cartao || f[1] !== L.categoria; L.cartao = f[0]; L.categoria = f[1]; if (f[4]) L.data = f[4]; L.fixo = !C && f[3] > 0; if (L.fixo || C && n && !L.voz) L.valor = f[3]; else if (n && !L.voz) L.valor = 0; segue(); }}, h('i', {style: `background:var(--s${i % 8 + 1})`}), h('span', null, h('b', null, C && f[6] !== 'fatura' ? f[0] : f[1]), h('small', null, paga ? `${re ? 'Já recebida' : 'Já está paga'}, ${real.format(f[3])}` : nada ? 'Nada para pagar neste mês' : `${f[3] ? real.format(f[3]) : 'Você digita o valor'}${f[4] ? `, vence dia ${+f[4].slice(8)}` : ''}`)), h('em', {'aria-hidden': 'true'}, paga ? '✓' : nada ? '' : '›')); });
+    return [re ? 'O que você recebeu?' : C ? 'O que você pagou?' : 'Qual fatura você pagou?', h('div', null, sel, h('div', {class: 'ops', style: 'margin-top:14px'}, fs.length ? fs : h('p', {class: 'mut'}, 'Nada cadastrado para este mês no Menu da planilha.')))];
   },
   mov: () => ['O que você fez?', cartoesOp([[DEP, 'Depositei', 'Guardei dinheiro', '--s3'], [RET, 'Retirei', 'Tirei dinheiro', '--s2'], [REN, 'Rendeu', 'O banco pagou rendimento', '--s7']], L.movimento, k => { L.movimento = k; })],
   valor: () => {
     const cart = L.tipo === 'cartao', v = h('input', {id: 'lv', inputmode: 'numeric', enterkeyhint: 'next', autocomplete: 'off', 'aria-label': 'Valor', value: L.valor ? real.format(L.valor) : '', placeholder: 'R$ 0,00'}), b = h('button', {type: 'submit', class: 'forte largo'}, 'Continuar'), x = h('p', {class: 'mut sm', id: 'lx'});
     const pinta = () => { const p = L.parcelas, fora = +L.data.slice(5, 7) + p - 13; b.disabled = !L.valor; x.textContent = !cart || p < 2 ? '' : 'Digite o valor total da compra.' + (L.valor ? ` Fica ${p}x de ${real.format(Math.floor(Math.round(L.valor * 100) / p) / 100)}.` : '') + (fora > 0 ? ` ${fora === 1 ? 'A última parcela cai' : `As ${fora} últimas caem`} em ${D.ano + 1}${(D.anos || []).includes(D.ano + 1) ? ' e já vão para a planilha desse ano' : ', fora desta planilha'}.` : ''); };
     v.oninput = () => { L.valor = Number(v.value.replace(/\D/g, '').slice(-9)) / 100; v.value = L.valor ? real.format(L.valor) : ''; v.setSelectionRange(v.value.length, v.value.length); pinta(); };
-    const sel = h('select', {id: 'lp', 'aria-label': 'Parcelas'}, Array.from({length: 36}, (_, i) => h('option', {value: i + 1}, i ? `${i + 1} parcelas` : 'À vista'))); sel.value = L.parcelas; sel.onchange = () => { L.parcelas = +sel.value; pinta(); };
+    const sel = h('select', {id: 'lp', 'aria-label': 'Parcelas'}, Array.from({length: D.carteira ? 24 : 36}, (_, i) => h('option', {value: i + 1}, i ? `${i + 1} parcelas` : 'À vista'))); sel.value = L.parcelas; sel.onchange = () => { L.parcelas = +sel.value; pinta(); };
     pinta();
-    return [L.tipo === 'fatura' ? 'Qual foi o valor da fatura?' : L.tipo === 'entrada' ? 'Quanto você recebeu?' : L.tipo === 'cofrinho' ? {[DEP]: 'Quanto você guardou?', [RET]: 'Quanto você retirou?', [REN]: 'Quanto rendeu?'}[L.movimento] : 'Quanto foi?', h('form', {onsubmit(e) { e.preventDefault(); if (L.valor) segue(); }}, v, cart && [h('p', {class: 'rot'}, 'Parcelou?'), sel, x], b), v];
+    return [L.tipo === 'fatura' ? D.carteira ? 'Confirme o valor pago' : 'Qual foi o valor da fatura?' : L.tipo === 'renda' ? 'Confirme o valor recebido' : L.tipo === 'entrada' ? 'Quanto você recebeu?' : L.tipo === 'cofrinho' ? {[DEP]: 'Quanto você guardou?', [RET]: 'Quanto você retirou?', [REN]: 'Quanto rendeu?'}[L.movimento] : 'Quanto foi?', h('form', {onsubmit(e) { e.preventDefault(); if (L.valor) segue(); }}, v, cart && [h('p', {class: 'rot'}, 'Parcelou?'), sel, x], b), v];
   },
   cat: () => {
-    const tit = L.tipo === 'cofrinho' ? 'Qual cofrinho?' : L.tipo === 'entrada' ? 'De onde veio?' : 'Com o que foi?';
+    const tit = L.tipo === 'cofrinho' ? D.carteira ? 'Qual investimento?' : 'Qual cofrinho?' : L.tipo === 'entrada' ? 'De onde veio?' : 'Com o que foi?';
     if (L.voz) {
       const sg = L.sug || [], o = entende.ordena(opcoes(), sg, usos()), perto = L.dito && sg.length ? `Mais próximas de “${L.dito}”` : sg.length ? 'Mais próximas de ' + sg[0] : 'Mais comuns';
       const toca = c => { L.categoria = c; L.todas = false; };
@@ -489,15 +499,15 @@ const TELAS = {
     const q = h('input', {id: 'lq', maxlength: 60, autocomplete: 'off', enterkeyhint: 'done', value: L.quem, placeholder: 'Opcional', 'aria-label': 'Detalhe'}); q.oninput = () => { L.quem = q.value; };
     const linha = (r, v, p) => h('button', {type: 'button', onclick() { L.passo = p; L.muda = true; L.todas = false; tela(-1); }}, h('span', null, r), h('b', null, v), h('em', null, 'Mudar'));
     const disse = L.voz && h('p', {class: 'disse'}, `“${L.voz}”`), teste = L.voz && h('p', {class: 'mut sm'}, 'É um teste: nada vai para a planilha.');
-    if (L.tipo === 'fatura') return [L.voz ? 'Foi isso?' : 'Marcar como paga?', h('form', {onsubmit: manda}, disse, h('div', {class: 'res'}, linha('Fatura', L.categoria, 'qual'), linha('Mês', MESES[+L.data.slice(5, 7) - 1], 'qual'), linha('Valor', real.format(L.valor), L.fixo ? 'qual' : 'valor')), teste || h('p', {class: 'mut sm'}, 'O valor sai do saldo do mês.'), h('button', {type: 'submit', class: 'forte largo', id: 'lb'}, L.voz ? 'Está certo' : 'Marcar como paga'))];
+    if (L.tipo === 'renda' || L.tipo === 'fatura') { const re = L.tipo === 'renda', fc = !D.carteira || /^fatura/i.test(L.categoria); return [L.voz ? 'Foi isso?' : re ? 'Marcar como recebida?' : 'Marcar como paga?', h('form', {onsubmit: manda}, disse, h('div', {class: 'res'}, linha(re ? 'Renda' : fc ? 'Fatura' : 'Conta', fc ? L.categoria : L.cartao, 'qual'), linha('Mês', MESES[+L.data.slice(5, 7) - 1], 'qual'), linha('Valor', real.format(L.valor), L.fixo ? 'qual' : 'valor')), teste || h('p', {class: 'mut sm'}, re ? 'O valor entra no saldo do mês.' : 'O valor sai do saldo do mês.'), h('button', {type: 'submit', class: 'forte largo', id: 'lb'}, L.voz ? 'Está certo' : re ? 'Marcar como recebida' : 'Marcar como paga'))]; }
     return [L.voz ? 'Foi isso?' : 'Confira e lance', h('form', {onsubmit: manda}, disse, h('div', {class: 'res'},
-      L.voz && L.tipo !== 'entrada' && linha('Tipo', L.tipo === 'cofrinho' ? 'Cofrinho' : 'Saída', 'tipo'),
+      L.voz && L.tipo !== 'entrada' && linha('Tipo', L.tipo === 'cofrinho' ? D.carteira ? 'Investimento' : 'Cofrinho' : 'Saída', 'tipo'),
       linha('Valor', real.format(L.valor) + (L.parcelas > 1 ? ` em ${L.parcelas}x` : ''), 'valor'),
       L.tipo === 'cofrinho' ? linha('O que fez', L.movimento, 'mov') : L.tipo === 'entrada' ? linha('Tipo', 'Entrada', 'tipo') : linha('Pagamento', L.tipo === 'conta' ? 'Pix ou débito' : L.cartao, 'como'),
-      linha(L.tipo === 'cofrinho' ? 'Cofrinho' : 'Classificação', L.categoria, 'cat')),
+      linha(L.tipo === 'cofrinho' ? D.carteira ? 'Investimento' : 'Cofrinho' : 'Classificação', L.categoria, 'cat')),
       h('p', {class: 'rot'}, 'Quando?'), h('div', {class: 'quando'}, bs, d), n.slice(0, 4) !== a && h('p', {class: 'mut sm'}, `A data precisa ser de ${a}, o ano da planilha.`),
       h('p', {class: 'rot'}, L.tipo === 'entrada' ? 'Quem pagou?' : L.tipo === 'cofrinho' ? 'Observação' : 'Onde foi?'), q,
-      teste, !L.voz && L.movimento === REN && L.tipo === 'cofrinho' && h('p', {class: 'mut sm'}, 'Lance o rendimento também como Entrada, para o saldo do mês bater.'),
+      teste, !D.carteira && !L.voz && L.movimento === REN && L.tipo === 'cofrinho' && h('p', {class: 'mut sm'}, 'Lance o rendimento também como Entrada, para o saldo do mês bater.'),
       h('button', {type: 'submit', class: 'forte largo', id: 'lb'}, L.voz ? 'Está certo' : `Lançar ${real.format(L.valor)}`))];
   },
   // Só na voz: a data falada é de outro ano, então a pessoa decide.
@@ -561,8 +571,8 @@ function tela(dir = 1) {
 function manda(e) {
   e.preventDefault(); if (!L || !L.valor || !L.categoria) return;
   if (L.voz) { L.lembra = aprende(L); L.passo = 'teste'; return tela(); }
-  const x = {id: Array.from(crypto.getRandomValues(new Uint8Array(12)), b => (b % 36).toString(36)).join(''), tipo: L.tipo, valor: L.valor, categoria: L.categoria, cartao: ['cartao', 'fatura'].includes(L.tipo) ? L.cartao : '', movimento: L.tipo === 'cofrinho' ? L.movimento : '', data: L.data, quem: L.quem.trim(), parcelas: L.tipo === 'cartao' ? L.parcelas : 1};
-  L = null; $('#lan').close(); per = +x.data.slice(5, 7); catSel = null; const v = {cofrinho: 'investimentos', entrada: 'resumo', fatura: 'resumo'}[x.tipo] || 'gastos'; if (vista !== v) abreAba(v); else scrollTo(0, 0);
+  const x = {id: Array.from(crypto.getRandomValues(new Uint8Array(12)), b => (b % 36).toString(36)).join(''), tipo: L.tipo, valor: L.valor, categoria: L.categoria, cartao: ['cartao', 'fatura', 'renda'].includes(L.tipo) ? L.cartao : '', movimento: L.tipo === 'cofrinho' ? L.movimento : '', data: L.data, quem: L.quem.trim(), parcelas: L.tipo === 'cartao' ? L.parcelas : 1};
+  L = null; $('#lan').close(); per = +x.data.slice(5, 7); catSel = null; const v = {cofrinho: 'investimentos', entrada: 'resumo', fatura: 'resumo', renda: 'resumo'}[x.tipo] || 'gastos'; if (vista !== v) abreAba(v); else scrollTo(0, 0);
   const n = aplica(structuredClone(D), x);
   if (exemplo) { recebe(n); return toast(`${frase(x)}: só no exemplo`); }
   poeFila([...fila, x]); recebe(n); envia();
