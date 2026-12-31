@@ -48,6 +48,22 @@ const entende = (() => {
     ['aplicativo|app|streaming|plano|site|dominio|hospedagem|software|licenca', [ASS, INT, CHI]], ['pedagio|passagem aerea|carona|frete|gasolina do uber|motoboy|entrega', [UBE, EST, GAS, VEI]],
     ['racao|veterinario|cachorro|gato', [PET, MER, SAU]], ['divida|parcela atrasada|atraso|taxa do banco|tarifa', [PJZ, EMP, OBR]], ['ajuda|esmola|missoes|campanha', [DIZ, PRE]], ['vela|velas|extensao|tomada|fio', [CAS, LUZ, EQU]]
   ];
+  // Assuntos vizinhos: depois do que foi falado, a lista segue do mais próximo ao mais distante.
+  const RESV = /reserva/, NSE = /nao sei|outros/, FIX = /trabalho|salario/, DEC = /terceiro/, BON = /bonus/, EXT = /extra/, VEN = /venda/, ALU = /aluguel/, MID = /midia/, ALE = /aleatorio/;
+  const VIZ = [
+    [EDU, [ASS, EQU, OBR, INT]], [ASS, [INT, EDU, CHI, OBR, LAZ]], [INT, [CHI, ASS, LUZ, OBR]], [CHI, [INT, ASS, EQU, OBR]], [LUZ, [INT, OBR, CAS, CHI]],
+    [CON, [LAN, PAD, MER, HIG]], [LAN, [CON, PAD, MER, UBE, LAZ]], [PAD, [CON, LAN, MER]], [MER, [CON, PAD, LAN, HIG, CAS]], [HIG, [SAU, MER, ROU, CON]], [SAU, [HIG, OBR, CON, MER]],
+    [CAS, [EQU, MER, LUZ, PRE]], [EQU, [CAS, CHI, ASS, EDU]], [ROU, [PRE, HIG, CAS, EQU]], [PRE, [ROU, LAN, CAS, DIZ]], [DIZ, [PRE, OBR, RESV]], [LAZ, [LAN, PRE, UBE, ASS]], [PET, [MER, SAU, CAS]],
+    [GAS, [VEI, EST, UBE, CON]], [VEI, [GAS, EST, OBR, UBE]], [EST, [GAS, VEI, UBE, CON]], [UBE, [GAS, EST, VEI, LAN]], [OBR, [LUZ, INT, EMP, VEI]], [EMP, [PJZ, OBR, RESV]], [PJZ, [EMP, OBR, VEI]], [RESV, [EMP, OBR, PJZ]],
+    [FIX, [DEC, BON, EXT]], [DEC, [FIX, BON, EXT]], [BON, [FIX, DEC, EXT]], [EXT, [VEN, MID, BON, ALU, ALE]], [VEN, [EXT, MID, ALU, ALE]], [ALU, [EXT, VEN, MID]], [MID, [EXT, VEN, ALU]], [ALE, [EXT, VEN, BON]]
+  ], COMUM = [MER, LAN, GAS, CON, UBE, SAU, HIG, CAS, ROU, LUZ, INT, ASS, EDU, EST, VEI, EQU, PRE, OBR, CHI, FIX, EXT, VEN, BON, MID, ALU, DEC, ALE, DIZ, RESV, EMP, PJZ];
+  // Lista inteira em ordem de proximidade: parecidas com a frase, vizinhas da primeira, vizinhas das vizinhas, mais usadas e mais comuns.
+  function ordena(lista, sug, uso) {
+    const f = sug.filter(c => lista.includes(c)), viz = c => VIZ.filter(v => v[0].test(limpo(c))).flatMap(v => v[1]), poe = rs => rs.forEach(r => lista.forEach(c => { if (!f.includes(c) && r.test(limpo(c))) f.push(c); }));
+    const n = f.length; f.slice(0, n).forEach(c => poe(viz(c))); if (n) f.slice(n).forEach(c => poe(viz(c)));
+    const comum = c => { const i = COMUM.findIndex(r => r.test(limpo(c))); return NSE.test(limpo(c)) ? 99 : i < 0 ? 50 : i; };
+    return [...f, ...lista.filter(c => !f.includes(c)).sort((a, b) => (uso[b] || 0) - (uso[a] || 0) || comum(a) - comum(b))];
+  }
   // Semelhança entre duas palavras (1 = iguais), para quando o microfone ou a memória erra o nome.
   function parecida(a, b) {
     if (a.length < 5 || b.length < 5) return 0; let l = Array.from({length: b.length + 1}, (_, j) => j);
@@ -56,7 +72,7 @@ const entende = (() => {
   }
 
   // apelidos: o que a pessoa já ensinou neste aparelho, {'saida:pao': 'Conveniência'}.
-  return (frase, D, agora, apelidos = {}) => {
+  const le = (frase, D, agora, apelidos = {}) => {
     const T = [], X = {frase: String(frase || '').trim(), tipo: '', valor: 0, categoria: '', cartao: '', movimento: '', data: '', quem: '', parcelas: 1, disseData: false, sug: [], termos: [], grupo: ''};
     for (const m of X.frase.normalize('NFC').matchAll(/r\$|\d[\d.,:/]*\d|\d|[\p{L}]+/giu)) T.push({o: m[0], n: limpo(m[0]), uso: false});
     const n = i => T[i] && !T[i].uso ? T[i].n : '', usa = (a, b) => { for (let i = a; i < b; i++) T[i].uso = true; }, tem = (c, livre) => T.some(t => c.has(t.n) && !(livre && t.uso));
@@ -194,5 +210,6 @@ const entende = (() => {
     X.dito = X.termos.map(w => (T.find(t => t.n === w) || {o: w}).o.toLowerCase()).join(' ');
     return X;
   };
+  le.ordena = ordena; return le;
 })();
 if (typeof module !== 'undefined') module.exports = entende;

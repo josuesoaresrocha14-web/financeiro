@@ -416,6 +416,7 @@ function segue() {
   tela();
 }
 function volta() {
+  if (L.voz && L.passo === 'cat' && L.todas) { L.todas = false; return tela(-1); }
   if (L.passo === 'voz') { paraVoz(); if (!exemplo && !(D.versao >= 2)) return $('#lan').close(); L = novoLan(); L.passo = 'tipo'; return tela(-1); }
   if (L.voz && L.passo === 'teste' || L.voz && L.passo === 'fim') return abreVoz();
   if (L.muda && !caminho().some(p => p !== 'fim' && falta[p]())) { L.muda = false; L.passo = 'fim'; return tela(-1); }
@@ -425,9 +426,13 @@ addEventListener('keydown', e => { if (e.key === 'Escape' && $('#lan').open) { e
 // As que ele mais usa vêm primeiro. Fatura fica de fora porque a planilha já calcula pelas compras.
 function opcoes() {
   if (L.tipo === 'cofrinho') return D.cofrinhos.map(c => c.nome);
-  const e = L.tipo === 'entrada', uso = {}, lista = e ? D.rendas : D.gastos.filter(c => !/^fatura/i.test(c));
-  D.meses.forEach(m => (e ? m.entradas.map(l => l[1]) : [...m.saidas.map(l => l[1]), ...m.cartao.map(l => l[3])]).forEach(c => uso[c] = (uso[c] || 0) + 1));
+  const uso = usos(), lista = L.tipo === 'entrada' ? D.rendas : D.gastos.filter(c => !/^fatura/i.test(c));
   return [...lista].sort((a, b) => (uso[b] || 0) - (uso[a] || 0));
+}
+function usos() {
+  const e = L.tipo === 'entrada', uso = {};
+  D.meses.forEach(m => (e ? m.entradas.map(l => l[1]) : [...m.saidas.map(l => l[1]), ...m.cartao.map(l => l[3])]).forEach(c => uso[c] = (uso[c] || 0) + 1));
+  return uso;
 }
 const cartoesOp = (l, sel, f) => h('div', {class: 'ops'}, l.map(([k, n, sub, cor]) => h('button', {type: 'button', 'aria-pressed': String(sel === k), onclick: () => { f(k); segue(); }}, cor && h('i', {style: `background:var(${cor})`}), h('span', null, h('b', null, n), sub && h('small', null, sub)), h('em', {'aria-hidden': 'true'}, '›'))));
 const TELAS = {
@@ -450,16 +455,22 @@ const TELAS = {
     return [L.tipo === 'fatura' ? 'Qual foi o valor da fatura?' : L.tipo === 'entrada' ? 'Quanto você recebeu?' : L.tipo === 'cofrinho' ? {[DEP]: 'Quanto você guardou?', [RET]: 'Quanto você retirou?', [REN]: 'Quanto rendeu?'}[L.movimento] : 'Quanto foi?', h('form', {onsubmit(e) { e.preventDefault(); if (L.valor) segue(); }}, v, cart && [h('p', {class: 'rot'}, 'Parcelou?'), sel, x], b), v];
   },
   cat: () => {
-    if (L.voz && L.sug && L.sug.length && !L.todas) return [L.tipo === 'cofrinho' ? 'Qual cofrinho?' : L.tipo === 'entrada' ? 'De onde veio?' : 'Com o que foi?', h('div', null, h('p', {class: 'disse'}, L.termos.length ? `Mais parecidas com “${L.dito}”` : 'Mais parecidas'), cartoesOp(L.sug.map((c, i) => [c, c, i ? '' : 'Mais parecida', '--s' + (i % 8 + 1)]), L.categoria, k => { L.categoria = k; }), L.sug.length < opcoes().length && h('button', {type: 'button', class: 'largo', onclick() { L.todas = true; tela(0); }}, 'É outra'))];
+    const tit = L.tipo === 'cofrinho' ? 'Qual cofrinho?' : L.tipo === 'entrada' ? 'De onde veio?' : 'Com o que foi?';
+    if (L.voz) {
+      const sg = L.sug || [], o = entende.ordena(opcoes(), sg, usos()), perto = L.dito && sg.length ? `Mais próximas de “${L.dito}”` : sg.length ? 'Mais próximas de ' + sg[0] : 'Mais comuns';
+      const toca = c => { L.categoria = c; L.todas = false; };
+      return [tit, h('div', null, h('p', {class: 'disse'}, perto + (L.todas ? ' primeiro' : '')), L.todas ? h('div', {class: 'grade'}, o.map(c => h('button', {type: 'button', 'aria-pressed': String(L.categoria === c), onclick() { toca(c); segue(); }}, c)))
+        : cartoesOp(o.slice(0, 4).map((c, i) => [c, c, '', '--s' + (i % 8 + 1)]), L.categoria, toca), !L.todas && o.length > 4 && h('button', {type: 'button', class: 'largo', onclick() { L.todas = true; tela(); }}, 'Ver mais'))];
+    }
     const o = opcoes(), t = L.todas || o.length <= 8 ? o : [...new Set([...(L.categoria ? [L.categoria] : []), ...o])].slice(0, 6);
-    return [L.tipo === 'cofrinho' ? 'Qual cofrinho?' : L.tipo === 'entrada' ? 'De onde veio?' : 'Com o que foi?', h('div', null, h('div', {class: 'grade' + (L.tipo === 'cofrinho' ? ' uma' : '')}, t.map(c => h('button', {type: 'button', 'aria-pressed': String(L.categoria === c), onclick() { L.categoria = c; L.todas = false; segue(); }}, c))), t.length < o.length && h('button', {type: 'button', class: 'largo', onclick() { L.todas = true; tela(0); }}, `Ver todas (${o.length})`))];
+    return [tit, h('div', null, h('div', {class: 'grade' + (L.tipo === 'cofrinho' ? ' uma' : '')}, t.map(c => h('button', {type: 'button', 'aria-pressed': String(L.categoria === c), onclick() { L.categoria = c; L.todas = false; segue(); }}, c))), t.length < o.length && h('button', {type: 'button', class: 'largo', onclick() { L.todas = true; tela(0); }}, `Ver todas (${o.length})`))];
   },
   fim: () => {
     const a = String(D.ano), n = iso(new Date()), o = new Date(); o.setDate(o.getDate() - 1); const dias = [[n, 'Hoje'], [iso(o), 'Ontem']].filter(x => x[0].slice(0, 4) === a);
     const d = h('input', {id: 'ld', type: 'date', min: a + '-01-01', max: a + '-12-31', value: L.data, 'aria-label': 'Data'}), bs = dias.map(([k, r]) => h('button', {type: 'button', onclick() { L.data = d.value = k; pinta(); }}, r)), pinta = () => bs.forEach((b, i) => b.setAttribute('aria-pressed', String(dias[i][0] === L.data)));
     d.onchange = () => { if (d.value >= d.min && d.value <= d.max) L.data = d.value; else d.value = L.data; pinta(); }; pinta();
     const q = h('input', {id: 'lq', maxlength: 60, autocomplete: 'off', enterkeyhint: 'done', value: L.quem, placeholder: 'Opcional', 'aria-label': 'Detalhe'}); q.oninput = () => { L.quem = q.value; };
-    const linha = (r, v, p) => h('button', {type: 'button', onclick() { L.passo = p; L.muda = true; tela(-1); }}, h('span', null, r), h('b', null, v), h('em', null, 'Mudar'));
+    const linha = (r, v, p) => h('button', {type: 'button', onclick() { L.passo = p; L.muda = true; L.todas = false; tela(-1); }}, h('span', null, r), h('b', null, v), h('em', null, 'Mudar'));
     const disse = L.voz && h('p', {class: 'disse'}, `“${L.voz}”`), teste = L.voz && h('p', {class: 'mut sm'}, 'É um teste: nada vai para a planilha.');
     if (L.tipo === 'fatura') return [L.voz ? 'Foi isso?' : 'Marcar como paga?', h('form', {onsubmit: manda}, disse, h('div', {class: 'res'}, linha('Fatura', L.categoria, 'qual'), linha('Mês', MESES[+L.data.slice(5, 7) - 1], 'qual'), linha('Valor', real.format(L.valor), L.fixo ? 'qual' : 'valor')), teste || h('p', {class: 'mut sm'}, 'O valor sai do saldo do mês.'), h('button', {type: 'submit', class: 'forte largo', id: 'lb'}, L.voz ? 'Está certo' : 'Marcar como paga'))];
     return [L.voz ? 'Foi isso?' : 'Confira e lance', h('form', {onsubmit: manda}, disse, h('div', {class: 'res'},
