@@ -426,8 +426,8 @@ addEventListener('keydown', e => { if (e.key === 'Escape' && $('#lan').open) { e
 // As que ele mais usa vêm primeiro. Fatura fica de fora porque a planilha já calcula pelas compras.
 function opcoes() {
   if (L.tipo === 'cofrinho') return D.cofrinhos.map(c => c.nome);
-  const uso = usos(), lista = L.tipo === 'entrada' ? D.rendas : D.gastos.filter(c => !/^fatura/i.test(c));
-  return [...lista].sort((a, b) => (uso[b] || 0) - (uso[a] || 0));
+  // Linha só com um ponto na planilha não é classificação. Nunca sai na ordem da planilha.
+  return entende.ordena((L.tipo === 'entrada' ? D.rendas : D.gastos.filter(c => !/^fatura/i.test(c))).filter(c => /[\p{L}\d]/u.test(c)), [], usos());
 }
 function usos() {
   const e = L.tipo === 'entrada', uso = {};
