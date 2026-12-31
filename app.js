@@ -431,7 +431,7 @@ function opcoes() {
 }
 const cartoesOp = (l, sel, f) => h('div', {class: 'ops'}, l.map(([k, n, sub, cor]) => h('button', {type: 'button', 'aria-pressed': String(sel === k), onclick: () => { f(k); segue(); }}, cor && h('i', {style: `background:var(${cor})`}), h('span', null, h('b', null, n), sub && h('small', null, sub)), h('em', {'aria-hidden': 'true'}, '›'))));
 const TELAS = {
-  tipo: () => ['O que você quer lançar?', h('div', null, !L.voz && h('button', {type: 'button', class: 'falar', onclick() { abreVoz(); ouve(); }}, mic(), h('span', null, h('b', null, 'Falar'), h('small', null, 'Teste, ainda não grava'))), cartoesOp([['saida', 'Saída', 'Gastei ou paguei algo', '--s2'], ['entrada', 'Entrada', 'Recebi dinheiro', '--s3'], ['cofrinho', 'Cofrinho', 'Guardei ou retirei', '--s7'], ['fatura', 'Paguei a fatura', 'Marcar a fatura do cartão como paga', '--s1']], ['conta', 'cartao'].includes(L.tipo) ? 'saida' : L.tipo, k => { if (k === 'saida' && ['conta', 'cartao'].includes(L.tipo)) return; if (k !== L.tipo) { L.categoria = L.cartao = ''; if (!L.voz) L.valor = 0; L.fixo = false; } if (k === 'entrada' || k === 'cofrinho' || k === 'fatura') L.parcelas = 1; L.tipo = k; }))],
+  tipo: () => ['O que você quer lançar?', h('div', null, cartoesOp([['saida', 'Saída', 'Gastei ou paguei algo', '--s2'], ['entrada', 'Entrada', 'Recebi dinheiro', '--s3'], ['cofrinho', 'Cofrinho', 'Guardei ou retirei', '--s7'], ['fatura', 'Paguei a fatura', 'Marcar a fatura do cartão como paga', '--s1']], ['conta', 'cartao'].includes(L.tipo) ? 'saida' : L.tipo, k => { if (k === 'saida' && ['conta', 'cartao'].includes(L.tipo)) return; if (k !== L.tipo) { L.categoria = L.cartao = ''; L.sug = []; if (!L.voz) L.valor = 0; L.fixo = false; } if (k === 'entrada' || k === 'cofrinho' || k === 'fatura') L.parcelas = 1; L.tipo = k; }), !L.voz && h('button', {type: 'button', class: 'falar', onclick() { abreVoz(); ouve(); }}, mic(), h('span', null, h('b', null, 'Está com pressa?'), h('small', null, 'Fale aqui que nós lançamos para você.'))))],
   como: () => ['Como você pagou?', cartoesOp([['conta', 'Pix ou débito', 'Sai do saldo na hora', '--s3'], ['cartao', 'Cartão de crédito', 'Entra na fatura', '--s1']], L.tipo, k => { L.tipo = k; if (k === 'cartao') L.cartao = D.cartoes.length === 1 ? D.cartoes[0] : ''; if (k === 'conta') L.parcelas = 1; })],
   cartao: () => ['Qual cartão?', cartoesOp(D.cartoes.map((c, i) => [c, c, '', '--s' + (i % 8 + 1)]), L.cartao, k => { L.cartao = k; })],
   qual: () => {
@@ -450,6 +450,7 @@ const TELAS = {
     return [L.tipo === 'fatura' ? 'Qual foi o valor da fatura?' : L.tipo === 'entrada' ? 'Quanto você recebeu?' : L.tipo === 'cofrinho' ? {[DEP]: 'Quanto você guardou?', [RET]: 'Quanto você retirou?', [REN]: 'Quanto rendeu?'}[L.movimento] : 'Quanto foi?', h('form', {onsubmit(e) { e.preventDefault(); if (L.valor) segue(); }}, v, cart && [h('p', {class: 'rot'}, 'Parcelou?'), sel, x], b), v];
   },
   cat: () => {
+    if (L.voz && L.sug && L.sug.length && !L.todas) return [L.tipo === 'cofrinho' ? 'Qual cofrinho?' : L.tipo === 'entrada' ? 'De onde veio?' : 'Com o que foi?', h('div', null, h('p', {class: 'disse'}, L.termos.length ? `Mais parecidas com “${L.dito}”` : 'Mais parecidas'), cartoesOp(L.sug.map((c, i) => [c, c, i ? '' : 'Mais parecida', '--s' + (i % 8 + 1)]), L.categoria, k => { L.categoria = k; }), L.sug.length < opcoes().length && h('button', {type: 'button', class: 'largo', onclick() { L.todas = true; tela(0); }}, 'É outra'))];
     const o = opcoes(), t = L.todas || o.length <= 8 ? o : [...new Set([...(L.categoria ? [L.categoria] : []), ...o])].slice(0, 6);
     return [L.tipo === 'cofrinho' ? 'Qual cofrinho?' : L.tipo === 'entrada' ? 'De onde veio?' : 'Com o que foi?', h('div', null, h('div', {class: 'grade' + (L.tipo === 'cofrinho' ? ' uma' : '')}, t.map(c => h('button', {type: 'button', 'aria-pressed': String(L.categoria === c), onclick() { L.categoria = c; L.todas = false; segue(); }}, c))), t.length < o.length && h('button', {type: 'button', class: 'largo', onclick() { L.todas = true; tela(0); }}, `Ver todas (${o.length})`))];
   },
@@ -478,11 +479,17 @@ const TELAS = {
       h('button', {type: 'button', id: 'vm', 'aria-label': 'Falar', onclick: ouve}, mic()), h('p', {id: 'vs', role: 'status'}, Fala ? 'Toque no microfone e fale' : DITE), t, b,
       h('p', {class: 'mut sm'}, 'Fale um por vez: quando, quanto e com o que. É um teste: nada vai para a planilha.'))];
   },
-  teste: () => ['Entendido!', h('div', null, h('p', null, 'Foi só um teste. Nada foi gravado na planilha.'), h('button', {type: 'button', class: 'forte largo', onclick() { abreVoz(); ouve(); }}, 'Falar outro'), h('button', {type: 'button', class: 'largo', onclick: () => $('#lan').close()}, 'Terminar'))]
+  teste: () => ['Entendido!', h('div', null, h('p', null, 'Foi só um teste. Nada foi gravado na planilha.'), L.lembra && h('p', {id: 'vl'}, L.lembra), h('button', {type: 'button', class: 'forte largo', onclick() { abreVoz(); ouve(); }}, 'Falar outro'), h('button', {type: 'button', class: 'largo', onclick: () => $('#lan').close()}, 'Terminar'))]
 };
 // ---------- lançar por voz (teste: não grava) ----------
 const Fala = window.SpeechRecognition || window.webkitSpeechRecognition, DITE = 'Toque no campo abaixo e use o microfone do teclado';
 const mic = () => { const s = svg('svg', {viewBox: '0 0 24 24', 'aria-hidden': 'true'}); s.append(svg('path', {d: 'M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3ZM5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3'})); return s; };
+// Apelidos: "pão" vira a classificação que a pessoa escolheu. Fica só neste aparelho.
+let apelidos = {}; try { apelidos = JSON.parse(guarda.get('apelidos')) || {}; } catch {}
+function aprende(x) {
+  const g = x.tipo === 'fatura' ? '' : ['cofrinho', 'entrada'].includes(x.tipo) ? x.tipo : 'saida'; if (!g || !x.termos || !x.termos.length || x.termos.length > 2 || x.categoria === x.auto) return '';
+  x.termos.forEach(t => { if (t.length > 2) apelidos[g + ':' + t] = x.categoria; }); guarda.set('apelidos', JSON.stringify(apelidos)); return `Vou lembrar: “${x.dito}” é ${x.categoria}.`;
+}
 let ouvindo = null;
 function paraVoz(msg) {
   const o = ouvindo; ouvindo = null; if (o) { clearTimeout(o.t); try { o.r.abort(); } catch {} }
@@ -502,10 +509,10 @@ function ouve() {
   try { r.start(); $('#vm').classList.add('on'); $('#vs').textContent = 'Ouvindo…'; relogio(10000); } catch { paraVoz(DITE); }
 }
 function entendeu(frase) {
-  paraVoz(); const x = entende(frase, D, iso(new Date()));
+  paraVoz(); const x = entende(frase, D, iso(new Date()), apelidos);
   if (!x.tipo && !x.valor) { $('#vt').value = frase; $('#vs').textContent = 'Não entendi. Diga o valor e com o que foi.'; $('#lan form button[type=submit]').disabled = false; return; }
   if (x.tipo === 'fatura' && !D.meses.some(m => (m.faturas || []).length)) return faltaPonte();
-  L = {...novoLan(), ...x, voz: x.frase, muda: true}; L.passo = caminho().find(p => falta[p]()); if (L.passo === 'fim') L.muda = false; tela();
+  L = {...novoLan(), ...x, voz: x.frase, auto: x.categoria, muda: true}; L.passo = caminho().find(p => falta[p]()); if (L.passo === 'fim') L.muda = false; tela();
 }
 $('#lan').addEventListener('close', () => { paraVoz(); document.body.classList.remove('lancando'); $('#app').inert = $('header').inert = $('#aviso').inert = false; marcaAba(); });
 function tela(dir = 1) {
@@ -516,7 +523,7 @@ function tela(dir = 1) {
 }
 function manda(e) {
   e.preventDefault(); if (!L || !L.valor || !L.categoria) return;
-  if (L.voz) { L.passo = 'teste'; return tela(); }
+  if (L.voz) { L.lembra = aprende(L); L.passo = 'teste'; return tela(); }
   const x = {id: Array.from(crypto.getRandomValues(new Uint8Array(12)), b => (b % 36).toString(36)).join(''), tipo: L.tipo, valor: L.valor, categoria: L.categoria, cartao: ['cartao', 'fatura'].includes(L.tipo) ? L.cartao : '', movimento: L.tipo === 'cofrinho' ? L.movimento : '', data: L.data, quem: L.quem.trim(), parcelas: L.tipo === 'cartao' ? L.parcelas : 1};
   L = null; $('#lan').close(); per = +x.data.slice(5, 7); catSel = null; const v = {cofrinho: 'investimentos', entrada: 'resumo', fatura: 'resumo'}[x.tipo] || 'gastos'; if (vista !== v) abreAba(v); else scrollTo(0, 0);
   const n = aplica(structuredClone(D), x);

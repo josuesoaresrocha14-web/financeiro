@@ -22,15 +22,42 @@ const entende = (() => {
     [/casa/, 'moveis|movel|utensilios|panela|panelas|decoracao|eletrodomestico'], [/equipamento/, 'camera|lente|microfone|tripe|notebook|computador|monitor|cartao de memoria'],
     [/manutencao vei/, 'oficina|mecanico|pneu|pneus|oleo|troca de oleo|revisao|conserto do carro|conserto da moto|lava jato|manutencao do carro|manutencao da moto|manutencao'],
     [/chip/, 'recarga|credito do celular|plano do celular'], [/conveniencia/, 'loja de conveniencia'],
-    [/higiene/, 'shampoo|sabonete|barbeiro|barbearia|corte de cabelo|cabelo|cabeleireiro|salao|perfume|desodorante|cosmeticos|creme'],
+    [/higiene/, 'barbeiro|barbearia|corte de cabelo|cabelo|cabeleireiro|salao|perfume|cosmeticos'],
     [/roupa|calcado/, 'camisa|camiseta|calca|sapato|sapatos|tenis|vestido|bermuda|sandalia|chinelo|blusa'], [/emprestimo/, 'emprestei|financiamento'], [/prejuizo/, 'multa|juros|perdi'],
-    [/estacionamento/, 'estacionei|zona azul|vaga'], [/lanche|food|restaurante|aliment/, 'ifood|pizza|pizzaria|hamburguer|restaurante|almoco|almocei|jantar|jantei|lanchei|lanchonete|padaria|cafe|sorvete|acai|pastel|salgado|marmita|comida|delivery|churrasco|sushi'],
+    [/estacionamento/, 'estacionei|zona azul|vaga'], [/lanche|food|restaurante|aliment/, 'ifood|pizza|pizzaria|hamburguer|restaurante|almoco|almocei|jantar|jantei|lanchei|lanchonete|marmita|comida|delivery|churrasco|sushi'],
     [/uber|transporte/, 'taxi|onibus|metro|corrida|noventa e nove|passagem'], [/presente/, 'lembrancinha|aniversario'], [/reserva de emerg/, 'emergencia'], [/documento/, 'ipva|licenciamento|seguro do carro'],
     [/terceiro/, 'decimo|decimo terceiro|13o'], [/trabalho|salario/, 'salario|pagamento|empresa'], [/extra/, 'freela|freelance|bico|servico|diaria'], [/venda/, 'vendi'], [/bonus/, 'comissao|premio|gratificacao'], [/aluguel/, 'aluguei|locacao']
   ];
+  // Equivalências com mais de um destino possível, do mais provável ao menos. O app mostra só os que existem na planilha.
+  const MER = /mercado/, CON = /conveni/, LAN = /lanche|food|restaurante|aliment/, PAD = /padaria/, HIG = /higiene/, SAU = /saude|farmacia/, CAS = /casa/, EQU = /equipamento/, VEI = /vei|carro|moto/, ROU = /roupa|calcado/, EDU = /educacao/, ASS = /assinatura/, LAZ = /lazer|divers|passeio/, UBE = /uber|transporte/, GAS = /gasolina|combust/, PRE = /presente/, PET = /pet|animal/, OBR = /obrigat/, EST = /estacionamento/, PJZ = /prejuizo/, LUZ = /luz|agua|energia/, INT = /internet/, CHI = /chip/, EMP = /emprestimo/, DIZ = /dizimo|doac/;
+  const PERTO = [
+    ['pao|paes|paozinho|padaria|bolo|biscoito|bolacha|rosca|broa', [PAD, CON, LAN, MER]],
+    ['cafe|cafezinho|salgado|salgadinho|coxinha|pastel|sanduiche|misto|sorvete|picole|acai|doce|doces|chocolate|bala|chiclete|sobremesa|torta|brigadeiro', [LAN, CON, PAD, MER]],
+    ['refrigerante|refri|coca|suco|agua mineral|garrafa de agua|gelo|cerveja|vinho|bebida|bebidas|energetico|cigarro|isqueiro|carvao', [CON, MER, LAN]],
+    ['leite|ovo|ovos|arroz|feijao|carne|frango|peixe|queijo|presunto|manteiga|fruta|frutas|verdura|verduras|legumes|banana|macarrao|oleo de cozinha|acucar|farinha|iogurte|tempero|linguica', [MER, CON, PAD, LAN]],
+    ['detergente|sabao|amaciante|desinfetante|esponja|vassoura|papel toalha|produto de limpeza|produtos de limpeza|limpeza|lixeira|saco de lixo', [MER, CAS, HIG]],
+    ['shampoo|sabonete|condicionador|desodorante|papel higienico|pasta de dente|creme dental|escova de dente|fralda|fraldas|absorvente|gilete|barbeador|creme|protetor solar|maquiagem|esmalte', [HIG, SAU, MER]],
+    ['vitamina|vitaminas|suplemento|whey|creatina|academia|oculos|curativo|terapia|vacina', [SAU, HIG]],
+    ['copo|copos|prato|pratos|toalha|toalhas|lencol|travesseiro|cortina|tapete|sofa|mesa|cadeira|cama|colchao|geladeira|fogao|microondas|ventilador|lampada|tinta|parafuso|ferramenta|ferramentas|torneira|chuveiro|material de construcao|gas|botijao', [CAS, EQU, MER]],
+    ['celular|carregador|cabo|fone|fones|teclado|mouse|bateria|pilha|pilhas|impressora|tablet|hd|ssd|pen drive|capinha|televisao|tv|drone|refletor|iluminacao', [EQU, CAS, CHI]],
+    ['carro|moto|veiculo|bateria do carro|lavagem|filtro|freio|farol|retrovisor|seguro|multa de transito', [VEI, OBR, GAS]],
+    ['ipva|imposto|taxa|cartorio|documento|licenciamento|iptu|mei|inss|aluguel|condominio', [OBR, VEI, CAS]],
+    ['relogio|bolsa|mochila|cinto|bone|meia|meias|cueca|calcinha|jaqueta|casaco|short|saia|brinco|joia', [ROU, PRE]],
+    ['caderno|caneta|papelaria|apostila|treinamento|workshop|ingles|prova', [EDU, EQU, OBR]],
+    ['cinema|show|ingresso|festa|passeio|parque|viagem|hotel|jogo|game', [LAZ, PRE, LAN, ASS]], ['flor|flores|brinquedo|buque|cesta', [PRE, CAS]],
+    ['aplicativo|app|streaming|plano|site|dominio|hospedagem|software|licenca', [ASS, INT, CHI]], ['pedagio|passagem aerea|carona|frete|gasolina do uber|motoboy|entrega', [UBE, EST, GAS, VEI]],
+    ['racao|veterinario|cachorro|gato', [PET, MER, SAU]], ['divida|parcela atrasada|atraso|taxa do banco|tarifa', [PJZ, EMP, OBR]], ['ajuda|esmola|missoes|campanha', [DIZ, PRE]], ['vela|velas|extensao|tomada|fio', [CAS, LUZ, EQU]]
+  ];
+  // Semelhança entre duas palavras (1 = iguais), para quando o microfone ou a memória erra o nome.
+  function parecida(a, b) {
+    if (a.length < 5 || b.length < 5) return 0; let l = Array.from({length: b.length + 1}, (_, j) => j);
+    for (let i = 1; i <= a.length; i++) { const m = [i]; for (let j = 1; j <= b.length; j++) m[j] = Math.min(l[j] + 1, m[j - 1] + 1, l[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); l = m; }
+    return 1 - l[b.length] / Math.max(a.length, b.length);
+  }
 
-  return (frase, D, agora) => {
-    const T = [], X = {frase: String(frase || '').trim(), tipo: '', valor: 0, categoria: '', cartao: '', movimento: '', data: '', quem: '', parcelas: 1, disseData: false};
+  // apelidos: o que a pessoa já ensinou neste aparelho, {'saida:pao': 'Conveniência'}.
+  return (frase, D, agora, apelidos = {}) => {
+    const T = [], X = {frase: String(frase || '').trim(), tipo: '', valor: 0, categoria: '', cartao: '', movimento: '', data: '', quem: '', parcelas: 1, disseData: false, sug: [], termos: [], grupo: ''};
     for (const m of X.frase.normalize('NFC').matchAll(/r\$|\d[\d.,:/]*\d|\d|[\p{L}]+/giu)) T.push({o: m[0], n: limpo(m[0]), uso: false});
     const n = i => T[i] && !T[i].uso ? T[i].n : '', usa = (a, b) => { for (let i = a; i < b; i++) T[i].uso = true; }, tem = (c, livre) => T.some(t => c.has(t.n) && !(livre && t.uso));
     const junta = () => ' ' + T.map(t => t.n).join(' ') + ' ', diz = r => new RegExp(` (${r}) `).test(junta());
@@ -111,25 +138,32 @@ const entende = (() => {
     const igual = (a, b) => a === b || a.length > 3 && b.length > 3 && (a.replace(/s$/, '') === b.replace(/s$/, '') || a.length > 5 && b.length > 5 && a.slice(0, 6) === b.slice(0, 6));
     const pal = s => (limpo(s).match(/[a-z]+|\d+/g) || []).filter(w => !['e', 'de', 'da', 'do', 'p', 'para', 'a', 'o'].includes(w));
     const FRACA = conj('pix dinheiro cartao conta');
-    function acha(lista) {
-      const fr = junta(); let m = null;
-      lista.forEach(nome => {
-        const ps = pal(nome), l = limpo(nome); let s = 0, pos = 1e9; const us = [];
+    // Todas as classificações que combinam com a frase, da mais parecida à menos. certo = dá para preencher sem perguntar.
+    function combina(lista, grupo) {
+      const fr = junta(), livres = T.map((t, i) => ({n: t.n, i, uso: t.uso})).filter(t => !t.uso && !VAZIAS.has(t.n) && /^[a-z]/.test(t.n)), hist = {};
+      const onde = w => { const a = fr.match(new RegExp(` (${w}) `)); return a && {w: a[1], pos: fr.slice(0, a.index).split(' ').length - 1}; };
+      if (grupo !== 'cofrinho') D.meses.forEach(m => (grupo === 'entrada' ? m.entradas || [] : [...(m.saidas || []), ...(m.cartao || []).map(l => [l[0], l[3], l[1]])]).forEach(l => { const ps = pal(l[2]); livres.forEach(t => { if (t.n.length > 2 && !pessoas.has(t.n) && ps.some(p => igual(p, t.n))) (hist[l[1]] = hist[l[1]] || {k: 0, t}).k++; }); }));
+      return lista.map(nome => {
+        const ps = pal(nome), l = limpo(nome), us = []; let m = {nome, s: 0, pos: 1e9, us, certo: false, termo: ''}, s = 0, pos = 1e9;
+        const melhor = (v, p, certo, termo) => { if (v > m.s) m = {nome, s: v, pos: p, us: [], certo, termo}; };
         ps.forEach(p => { const i = T.findIndex(t => !t.uso && igual(t.n, p)); if (i >= 0) { s += FRACA.has(p) ? .1 : 1; us.push(i); if (i < pos) pos = i; } });
-        s = s / (ps.length || 1); if (us.length && s >= .3) s = .5 + s / 2 + us.length / 100; else s = 0;
-        for (const [r, w] of SIN) if (r.test(l)) { const a = fr.match(new RegExp(` (${w}) `)); if (a && s < .9) { s = .9; pos = fr.slice(0, a.index).split(' ').length - 1; us.length = 0; } }
-        if (s && (!m || s > m.s + 1e-9 || Math.abs(s - m.s) < 1e-9 && pos < m.pos)) m = {nome, s, pos, us};
-      });
-      return m;
+        s = s / (ps.length || 1); if (us.length && s >= .3) m = {nome, s: .5 + s / 2 + us.length / 100, pos, us, certo: true, termo: ''};
+        livres.forEach(t => { if (apelidos[grupo + ':' + t.n] === nome) melhor(.98, t.i, true, t.n); });
+        for (const [r, w] of SIN) if (r.test(l)) { const a = onde(w); if (a) melhor(.9, a.pos, true, a.w); }
+        if (grupo === 'saida') for (const [w, rs] of PERTO) { const k = rs.filter(r => D.gastos.some(g => r.test(limpo(g)))).findIndex(r => r.test(l)); if (k >= 0) { const a = onde(w); if (a) melhor(.72 - k * .05, a.pos, false, a.w); } }
+        if (hist[nome]) melhor(.6 + Math.min(.08, hist[nome].k / 100), hist[nome].t.i, false, hist[nome].t.n);
+        if (grupo !== 'cofrinho') livres.forEach(t => ps.forEach(p => { const q = parecida(t.n, p); if (q >= .7) melhor(q * .7, t.i, false, t.n); }));
+        return m;
+      }).filter(m => m.s).sort((a, b) => Math.abs(a.s - b.s) < 1e-9 ? a.pos - b.pos : b.s - a.s);
     }
-    const gastos = D.gastos.filter(c => !/^fatura/i.test(c)), cofs = D.cofrinhos.map(c => c.nome), cofPal = diz('cofrinho|cofrinhos|caixinha');
+    const gastos = D.gastos.filter(c => !/^fatura/i.test(c)), cofs = D.cofrinhos.map(c => c.nome), pessoas = new Set(D.cartoes.flatMap(c => pal(c))), cofPal = diz('cofrinho|cofrinhos|caixinha');
     const nomesCartao = c => new Set(pal(c + ' ' + D.meses.flatMap(m => (m.faturas || []).filter(f => f[0] === c).map(f => f[1])).filter((x, i, t) => t.indexOf(x) === i).join(' ')).map(w => w === 'minha' ? 'meu' : w).filter(w => !['fatura', 'cartao', 'credito'].includes(w)));
     function qualCartao(lista) {
       const p = lista.map(c => { const s = nomesCartao(c); return {c, k: [...s].filter(w => T.some(t => !t.uso && igual(t.n === 'minha' ? 'meu' : t.n, w))).length}; }).sort((a, b) => b.k - a.k);
       const r = lista.length === 1 ? lista[0] : p[0] && p[0].k && (!p[1] || p[1].k < p[0].k) ? p[0].c : '';
       if (r) { const s = nomesCartao(r); T.forEach(t => { if ([...s].some(w => igual(t.n, w))) t.uso = true; }); } return r;
     }
-    const marca = m => { X.categoria = m ? m.nome : ''; if (m) m.us.forEach(i => T[i].uso = true); };
+    const marca = (ms, grupo) => { const m = ms[0]; X.grupo = grupo; X.categoria = m && m.certo ? m.nome : ''; X.sug = ms.slice(0, 5).map(x => x.nome); if (m && m.certo) m.us.forEach(i => T[i].uso = true); if (m && m.termo) X.termos = m.termo.split(' '); };
 
     // ----- o que foi -----
     const debito = diz('pix|debito|dinheiro|boleto|transferencia|transferi|da conta|na conta'), marcas = new Set(D.cartoes.map(c => pal(c)[0]).filter(w => w && w.length > 3 && w !== 'cartao')); // o banco vem primeiro no nome do cartão
@@ -142,19 +176,22 @@ const entende = (() => {
       if (f && f[2] !== 'Pago' && (f[3] || f[5])) { X.cartao = c; X.categoria = f[1]; if (f[4]) X.data = f[4]; X.fixo = f[3] > 0; if (X.fixo) X.valor = f[3]; }
       X.parcelas = 1; return X;
     }
-    const mc = acha(cofs), mg = acha(gastos), mr = acha(D.rendas), rec = tem(RECEBI) || diz('me pagou|me pagaram|me mandou|me mandaram'), gas = tem(GASTEI), noCof = cofPal || mc && mc.s >= (mg ? mg.s : 0);
+    const cs = combina(cofs, 'cofrinho'), gs = combina(gastos, 'saida'), rs = combina(D.rendas, 'entrada'), mc = cs[0], mg = gs[0], mr = rs.find(x => x.certo), rec = tem(RECEBI) || diz('me pagou|me pagaram|me mandou|me mandaram'), gas = tem(GASTEI), noCof = cofPal || mc && !mc.termo && mc.s >= (mg ? mg.s : 0);
     const mv = tem(RENDEU) ? 'Rendimento' : tem(TIREI) ? 'Retirada' : tem(GUARDEI) || tem(PUS) && noCof ? 'Depósito' : '';
     if (mv && !(rec && !cofPal) && !(gas && !noCof) || cofPal) { X.tipo = 'cofrinho'; X.movimento = mv; }
     else if (rec) X.tipo = 'entrada';
     else if (!gas && mr && mr.s > (mg ? mg.s : 0) && !credito) X.tipo = 'entrada';
-    else if (!gas && !debito && !credito && mc && mc.s >= (mg ? mg.s : 0)) X.tipo = 'cofrinho';
+    else if (!gas && !debito && !credito && mc && (!mc.termo || mc.s > .95) && mc.s >= (mg ? mg.s : 0)) X.tipo = 'cofrinho';
     else if (gas || debito || credito || mg) X.tipo = credito ? 'cartao' : debito ? 'conta' : 'saida';
     if (X.tipo === 'cartao') X.cartao = qualCartao(D.cartoes); else X.parcelas = 1;
-    if (X.tipo) marca(X.tipo === 'cofrinho' ? mc : X.tipo === 'entrada' ? mr : mg);
+    if (X.tipo) X.tipo === 'cofrinho' ? marca(cs, 'cofrinho') : X.tipo === 'entrada' ? marca(rs, 'entrada') : marca(gs, 'saida');
     // O que sobrou da frase vira o detalhe, se for curto.
     const resto = T.map((t, i) => ({...t, i})).filter(t => !t.uso && !VAZIAS.has(t.n) && !(credito && marcas.has(t.n)) && !/^\d/.test(t.n) && ![RECEBI, GASTEI, GUARDEI, TIREI, RENDEU, PUS, VEZ].some(c => c.has(t.n)));
     if (resto.length && resto.length <= 5) { const q = T.slice(resto[0].i, resto[resto.length - 1].i + 1).filter((t, k) => !t.uso && (resto.some(r => r.i === k + resto[0].i) || /^(de|da|do|das|dos|e)$/.test(t.n))).map(t => t.o).join(' ').slice(0, 60); X.quem = q.charAt(0).toUpperCase() + q.slice(1); }
+    // Sem nada parecido, são estas palavras que o app aprende quando a pessoa escolher.
+    if (!X.termos.length && !X.categoria && resto.length <= 2) X.termos = resto.map(t => t.n);
     if (!X.data) X.data = base;
+    X.dito = X.termos.map(w => (T.find(t => t.n === w) || {o: w}).o.toLowerCase()).join(' ');
     return X;
   };
 })();
