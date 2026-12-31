@@ -10,7 +10,7 @@ const entende = (() => {
   const VEZ = conj('x vez vezes parcela parcelas prestacao prestacoes'), REAL = conj('real reais r$');
   const RECEBI = conj('recebi recebemos recebido entrou ganhei ganhamos vendi caiu entrada'), GASTEI = conj('gastei gastamos paguei pagamos comprei compramos compra gasto saida pago gastar pagar comprar pagamento abasteci almocei jantei lanchei');
   const GUARDEI = conj('guardei guardamos guardar depositei deposito depositar poupei investi apliquei aplicacao'), TIREI = conj('retirei retirada retirar tirei tirar saquei saque resgatei resgate'), RENDEU = conj('rendeu rendimento rendimentos renderam'), PUS = conj('coloquei botei pus joguei coloca');
-  const VAZIAS = conj('a o as os e de da do das dos em no na nos nas com por pra pro para pelo pela pelos ao um uma uns umas que foi foram eu me la aqui meu minha meus minhas valor custou deu total hoje reais real r$ centavos cartao credito debito pix dinheiro boleto transferencia conta vista parcelado parcelada parcelei dividido dividi cofrinho cofrinhos caixinha fatura mes lanca lancar lancamento registra anota coloca bota p');
+  const VAZIAS = conj('dia dias semana a o as os e de da do das dos em no na nos nas com por pra pro para pelo pela pelos ao um uma uns umas que foi foram eu me la aqui meu minha meus minhas valor custou deu total hoje reais real r$ centavos cartao credito debito pix dinheiro boleto transferencia conta vista parcelado parcelada parcelei dividido dividi cofrinho cofrinhos caixinha fatura mes lanca lancar lancamento registra anota coloca bota p');
   // Palavras do dia a dia que levam a uma classificação da planilha. A da esquerda procura no nome cadastrado.
   const SIN = [
     [/mercado/, 'supermercado|mercadinho|feira|atacadao|atacado|assai|acougue|hortifruti|sacolao|compras do mes'],
@@ -99,13 +99,26 @@ const entende = (() => {
 
     // ----- data -----
     const [H, M0, D0] = agora.split('-').map(Number), pad = x => String(x).padStart(2, '0'), isoD = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`, menos = k => isoD(new Date(H, M0 - 1, D0 - k));
+    // Vale a data real, mesmo fora do ano da planilha: quem decide o que fazer nesse caso é a pessoa.
     const ajusta = s => { const a = String(D.ano), y = s.slice(0, 4); return y === a ? s : y < a ? a + '-01-01' : a + '-12-31'; };
-    const poe = (dia, mes, ano) => { const y = ano || D.ano, u = new Date(y, mes, 0).getDate(); if (dia < 1 || dia > 31 || mes < 1 || mes > 12) return false; X.data = ajusta(`${y}-${pad(mes)}-${pad(Math.min(dia, u))}`); return X.disseData = true; };
-    const base = ajusta(agora), bM = +base.slice(5, 7), bD = +base.slice(8);
+    const data = d => { X.data = isoD(d); return X.disseData = true; }, ult = (y, m) => new Date(y, m, 0).getDate(), HJ = new Date(H, M0 - 1, D0);
+    // Sem ano falado, fica o mais perto de hoje.
+    const poe = (dia, mes, ano) => { if (dia < 1 || dia > 31 || mes < 1 || mes > 12) return false; const ds = (ano ? [ano] : [H, H - 1, D.ano]).map(y => new Date(y, mes - 1, Math.min(dia, ult(y, mes)))); return data(ds.sort((a, b) => Math.abs(a - HJ) - Math.abs(b - HJ))[0]); };
+    // "dia 30" é o último dia 30 que já passou.
+    const soDia = (dia, volta) => { let m = M0 - (volta ? 1 : 0); if (!volta && dia > D0) m--; while (ult(H, m) < dia) m--; return data(new Date(H, m - 1, dia)); };
+    const base = agora, frases = [
+      [/^(?:semana retrasada)/, 14], [/^(?:semana passada)/, 7], [/^(?:amanha)/, -1]
+    ];
+    for (let i = 0; i < T.length && !X.disseData; i++) {
+      if (SEM.includes(n(i)) || n(i) === 'dia') break; // "segunda da semana passada" e "dia 10 do mês passado" são vistos abaixo
+      const j = n(i) + ' ' + n(i + 1), f = frases.find(x => x[0].test(j)); if (f) { data(new Date(H, M0 - 1, D0 - f[1])); usa(i, i + (f[1] < 0 ? 1 : 2)); break; }
+      if (/^mes passad[oa]$/.test(j)) { data(new Date(H, M0 - 2, Math.min(D0, ult(H, M0 - 1)))); usa(i, i + 2); break; }
+      const g = grupo(i), u = g && n(g.f); if (g && Number.isInteger(g.v) && g.v > 0 && /^(dias?|semanas?)$/.test(u) && (n(g.f + 1) === 'atras' || ['ha', 'faz', 'tem', 'a'].includes(n(i - 1)))) { data(new Date(H, M0 - 1, D0 - g.v * (u[0] === 's' ? 7 : 1))); usa(['ha', 'faz', 'tem', 'a'].includes(n(i - 1)) ? i - 1 : i, g.f + (n(g.f + 1) === 'atras' ? 2 : 1)); break; }
+    }
     for (let i = 0; i < T.length && !X.disseData; i++) {
       const w = n(i), b = w.match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?$/);
       if (b) { if (poe(+b[1], +b[2], b[3] && (+b[3] < 100 ? 2000 + +b[3] : +b[3]))) usa(i > 0 && n(i - 1) === 'dia' ? i - 1 : i, i + 1); continue; }
-      if (w === 'hoje' || w === 'ontem' || w === 'anteontem') { X.data = ajusta(menos({hoje: 0, ontem: 1, anteontem: 2}[w])); X.disseData = true; usa(i, i + 1); continue; }
+      if (w === 'hoje' || w === 'ontem' || w === 'anteontem') { X.data = menos({hoje: 0, ontem: 1, anteontem: 2}[w]); X.disseData = true; usa(i, i + 1); continue; }
       const cd = w === 'dia', k = cd ? i + 1 : i, g = n(k) === 'primeiro' ? {v: 1, f: k + 1} : grupo(k);
       if (g && Number.isInteger(g.v) && !g.dec && g.v >= 1 && g.v <= 31) {
         let f = g.f; if (cd && n(f) === 'o' && /^\d/.test(n(k))) f++; // 1º
@@ -113,9 +126,10 @@ const entende = (() => {
         if (m) { f += de ? 2 : 1; const a = n(f) === 'de' ? n(f + 1) : ''; const y = /^20\d\d$/.test(a) ? +a : 0; if (poe(g.v, m, y)) usa(i, y ? f + 2 : f); continue; }
         const nm = cd && n(f) === 'do' ? grupo(f + 1) : null;
         if (nm && Number.isInteger(nm.v) && nm.v <= 12 && nm.v >= 1) { if (poe(g.v, nm.v)) usa(i, nm.f); continue; }
-        if (cd && poe(g.v, g.v > bD && bM > 1 ? bM - 1 : bM)) { usa(i, f); continue; }
+        if (cd) { const mp = ['de', 'do'].includes(n(f)) && n(f + 1) === 'mes' ? /^passad/.test(n(f + 2)) ? 3 : 2 : 0; soDia(g.v, mp === 3); usa(i, f + mp + (n(f + mp) === 'agora' ? 1 : 0)); continue; }
       }
-      const s = SEM.indexOf(w); if (s >= 0 && !VEZ.has(n(i + 1))) { const dw = new Date(H, M0 - 1, D0).getDay(); X.data = ajusta(menos((dw - s + 7) % 7 || (n(i + 1) === 'passada' || n(i + 1) === 'passado' ? 7 : 0))); X.disseData = true; usa(i, i + 1); for (let j = i + 1; ['feira', 'passada', 'passado'].includes(n(j)); j++) usa(j, j + 1); }
+      const s = SEM.indexOf(w); if (s >= 0 && !VEZ.has(n(i + 1))) { const dw = new Date(H, M0 - 1, D0).getDay(); const sp = ['da', 'na', 'de'].includes(n(/^feira$/.test(n(i + 1)) ? i + 2 : i + 1)), k = (n(i + 1) === 'feira' ? i + 2 : i + 1) + (sp ? 1 : 0), semP = n(k) === 'semana' && n(k + 1) === 'passada', pas = /^passad/.test(n(n(i + 1) === 'feira' ? i + 2 : i + 1));
+        X.data = menos(semP ? (dw + 6) % 7 - (s + 6) % 7 + 7 : (dw - s + 7) % 7 || (pas ? 7 : 0)); X.disseData = true; if (semP) usa(k, k + 2); usa(i, i + 1); for (let j = i + 1; ['feira', 'passada', 'passado'].includes(n(j)); j++) usa(j, j + 1); }
     }
 
     // ----- parcelas e valor -----
@@ -187,6 +201,7 @@ const entende = (() => {
     if (diz('fatura|faturas') && !diz('comprei|compra|gastei')) {
       X.tipo = 'fatura';
       if (!X.disseData) { const i = T.findIndex(t => MS.includes(t.n)); X.data = i >= 0 ? `${D.ano}-${pad(MS.indexOf(T[i].n) + 1)}-01` : base; }
+      X.data = ajusta(X.data);
       const fs = D.meses[+X.data.slice(5, 7) - 1].faturas || [], c = qualCartao(fs.map(f => f[0])), f = fs.find(f => f[0] === c);
       // Já paga ou sem valor: o app mostra a lista para a pessoa escolher.
       if (f && f[2] !== 'Pago' && (f[3] || f[5])) { X.cartao = c; X.categoria = f[1]; if (f[4]) X.data = f[4]; X.fixo = f[3] > 0; if (X.fixo) X.valor = f[3]; }

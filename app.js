@@ -394,8 +394,8 @@ async function desfaz(x) {
 // Uma pergunta por tela. Cada resposta decide qual é a próxima, e só aparece o que falta.
 let L = null;
 const CAMINHO = {conta: ['tipo', 'como', 'valor', 'cat', 'fim'], cartao: ['tipo', 'como', 'cartao', 'valor', 'cat', 'fim'], saida: ['tipo', 'como', 'valor', 'cat', 'fim'], entrada: ['tipo', 'valor', 'cat', 'fim'], cofrinho: ['tipo', 'mov', 'cat', 'valor', 'fim'], fatura: ['tipo', 'qual', 'valor', 'fim'], fixa: ['tipo', 'qual', 'fim']};
-const caminho = () => CAMINHO[L.tipo === 'fatura' && L.fixo ? 'fixa' : L.tipo] || CAMINHO.saida;
-const falta = {qual: () => !L.cartao, tipo: () => !L.tipo, como: () => !['conta', 'cartao'].includes(L.tipo), cartao: () => !D.cartoes.includes(L.cartao), mov: () => !L.movimento, valor: () => !L.valor, cat: () => !L.categoria, fim: () => true};
+const caminho = () => { const c = CAMINHO[L.tipo === 'fatura' && L.fixo ? 'fixa' : L.tipo] || CAMINHO.saida; return L.fora && L.tipo !== 'fatura' ? [...c.slice(0, -1), 'data', 'fim'] : c; };
+const falta = {qual: () => !L.cartao, tipo: () => !L.tipo, como: () => !['conta', 'cartao'].includes(L.tipo), cartao: () => !D.cartoes.includes(L.cartao), mov: () => !L.movimento, valor: () => !L.valor, cat: () => !L.categoria, data: () => L.data.slice(0, 4) !== String(D.ano), fim: () => true};
 function faltaPonte() {
   L = null; $('#lan').replaceChildren(h('div', {class: 'tela'}, h('h2', null, 'Falta um passo'), h('p', null, 'Para usar isso, a ponte com a planilha precisa ser atualizada uma vez, no computador.'), h('p', null, h('a', {href: 'ligar.html#atualizar', target: '_blank', rel: 'noopener'}, 'Ver o passo a passo')), h('button', {type: 'button', class: 'largo', onclick: abreVoz}, 'Testar por voz'), h('button', {type: 'button', class: 'forte largo', onclick() { $('#lan').close(); atualiza(); }}, 'Entendi')));
   mostraLan();
@@ -416,6 +416,7 @@ function segue() {
   tela();
 }
 function volta() {
+  if (L.escolhe) { L.escolhe = false; return tela(-1); }
   if (L.voz && L.passo === 'cat' && L.todas) { L.todas = false; return tela(-1); }
   if (L.passo === 'voz') { paraVoz(); if (!exemplo && !(D.versao >= 2)) return $('#lan').close(); L = novoLan(); L.passo = 'tipo'; return tela(-1); }
   if (L.voz && L.passo === 'teste' || L.voz && L.passo === 'fim') return abreVoz();
@@ -483,6 +484,15 @@ const TELAS = {
       teste, !L.voz && L.movimento === REN && L.tipo === 'cofrinho' && h('p', {class: 'mut sm'}, 'Lance o rendimento também como Entrada, para o saldo do mês bater.'),
       h('button', {type: 'submit', class: 'forte largo', id: 'lb'}, L.voz ? 'Está certo' : `Lançar ${real.format(L.valor)}`))];
   },
+  // Só na voz: a data falada é de outro ano, então a pessoa decide.
+  data: () => {
+    const a = String(D.ano), br = s => s.split('-').reverse().join('/'), perto = L.fora < a ? a + '-01-01' : a + '-12-31', d = h('input', {type: 'date', id: 'ld', min: a + '-01-01', max: a + '-12-31', value: perto, 'aria-label': 'Data'});
+    return ['Essa data não é de ' + a, h('div', null, h('p', {class: 'disse'}, `${L.disseData ? 'Você falou' : 'Hoje é'} ${br(L.fora)}, mas a planilha é de ${a}.`),
+      L.escolhe ? h('form', {onsubmit(e) { e.preventDefault(); if (d.value >= d.min && d.value <= d.max) { L.data = d.value; L.escolhe = false; segue(); } }}, d, h('button', {type: 'submit', class: 'forte largo'}, 'Continuar'))
+        : [cartoesOp([['perto', 'Usar ' + br(perto), 'O dia mais próximo na planilha', '--s1']], '', () => { L.data = perto; }),
+          h('div', {class: 'ops', css: 'margin-top:12px'}, h('button', {type: 'button', onclick() { L.escolhe = true; tela(); }}, h('i', {style: 'background:var(--s3)'}), h('span', null, h('b', null, 'Escolher outra data')), h('em', {'aria-hidden': 'true'}, '›')),
+            h('button', {type: 'button', onclick: () => $('#lan').close()}, h('i', {style: 'background:var(--s2)'}), h('span', null, h('b', null, 'Não lançar')), h('em', {'aria-hidden': 'true'}, '›')))])];
+  },
   voz: () => {
     const t = h('input', {id: 'vt', autocomplete: 'off', enterkeyhint: 'go', placeholder: 'hoje, 17,90, mercado', 'aria-label': 'Frase do lançamento'}), b = h('button', {type: 'submit', class: 'forte largo', disabled: ''}, 'Continuar');
     t.oninput = () => { paraVoz(); b.disabled = !t.value.trim(); };
@@ -523,7 +533,7 @@ function entendeu(frase) {
   paraVoz(); const x = entende(frase, D, iso(new Date()), apelidos);
   if (!x.tipo && !x.valor) { $('#vt').value = frase; $('#vs').textContent = 'Não entendi. Diga o valor e com o que foi.'; $('#lan form button[type=submit]').disabled = false; return; }
   if (x.tipo === 'fatura' && !D.meses.some(m => (m.faturas || []).length)) return faltaPonte();
-  L = {...novoLan(), ...x, voz: x.frase, auto: x.categoria, muda: true}; L.passo = caminho().find(p => falta[p]()); if (L.passo === 'fim') L.muda = false; tela();
+  L = {...novoLan(), ...x, voz: x.frase, auto: x.categoria, fora: x.data.slice(0, 4) !== String(D.ano) ? x.data : '', muda: true}; L.passo = caminho().find(p => falta[p]()); if (L.passo === 'fim') L.muda = false; tela();
 }
 $('#lan').addEventListener('close', () => { paraVoz(); document.body.classList.remove('lancando'); $('#app').inert = $('header').inert = $('#aviso').inert = false; marcaAba(); });
 function tela(dir = 1) {
