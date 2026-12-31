@@ -1,0 +1,161 @@
+'use strict';
+// Transforma uma frase falada em lançamento, só com regras, sem internet.
+// entende('hoje, 17,90, mercado', dados, '2027-03-10') devolve só o que foi dito; o resto o app pergunta.
+const entende = (() => {
+  const limpo = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const conj = s => new Set(s.split(' '));
+  const UN = {zero: 0, um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5, seis: 6, sete: 7, oito: 8, nove: 9}, DEZ = {dez: 10, onze: 11, doze: 12, treze: 13, quatorze: 14, catorze: 14, quinze: 15, dezesseis: 16, dezessete: 17, dezoito: 18, dezenove: 19};
+  const DZ = {vinte: 20, trinta: 30, quarenta: 40, cinquenta: 50, sessenta: 60, setenta: 70, oitenta: 80, noventa: 90}, CT = {cem: 100, cento: 100, duzentos: 200, trezentos: 300, quatrocentos: 400, quinhentos: 500, seiscentos: 600, setecentos: 700, oitocentos: 800, novecentos: 900};
+  const MS = ['janeiro', 'fevereiro', 'marco', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'], SEM = ['domingo', 'segunda', 'terca', 'quarta', 'quinta', 'sexta', 'sabado'];
+  const VEZ = conj('x vez vezes parcela parcelas prestacao prestacoes'), REAL = conj('real reais r$');
+  const RECEBI = conj('recebi recebemos recebido entrou ganhei ganhamos vendi caiu entrada'), GASTEI = conj('gastei gastamos paguei pagamos comprei compramos compra gasto saida pago gastar pagar comprar pagamento abasteci almocei jantei lanchei');
+  const GUARDEI = conj('guardei guardamos guardar depositei deposito depositar poupei investi apliquei aplicacao'), TIREI = conj('retirei retirada retirar tirei tirar saquei saque resgatei resgate'), RENDEU = conj('rendeu rendimento rendimentos renderam'), PUS = conj('coloquei botei pus joguei coloca');
+  const VAZIAS = conj('a o as os e de da do das dos em no na nos nas com por pra pro para pelo pela pelos ao um uma uns umas que foi foram eu me la aqui meu minha meus minhas valor custou deu total hoje reais real r$ centavos cartao credito debito pix dinheiro boleto transferencia conta vista parcelado parcelada parcelei dividido dividi cofrinho cofrinhos caixinha fatura mes lanca lancar lancamento registra anota coloca bota p');
+  // Palavras do dia a dia que levam a uma classificação da planilha. A da esquerda procura no nome cadastrado.
+  const SIN = [
+    [/mercado/, 'supermercado|mercadinho|feira|atacadao|atacado|assai|acougue|hortifruti|sacolao|compras do mes'],
+    [/luz|agua|energia/, 'energia|conta de luz|conta de agua|saneamento'], [/internet/, 'wifi|wi fi|fibra|banda larga'],
+    [/gasolina|combust/, 'combustivel|etanol|alcool|diesel|posto|abasteci|abastecimento'],
+    [/saude/, 'farmacia|remedio|remedios|medico|medica|consulta|dentista|exame|exames|hospital|drogaria|plano de saude|psicologo|psicologa'],
+    [/educacao/, 'escola|curso|cursos|faculdade|livro|livros|mensalidade|material escolar'],
+    [/dizimo|doac/, 'oferta|igreja|doei|doacao'], [/assinatura/, 'netflix|spotify|youtube|icloud|google one|disney|prime video|amazon prime|hbo|max|globoplay|chatgpt|claude|canva|adobe'],
+    [/casa/, 'moveis|movel|utensilios|panela|panelas|decoracao|eletrodomestico'], [/equipamento/, 'camera|lente|microfone|tripe|notebook|computador|monitor|cartao de memoria'],
+    [/manutencao vei/, 'oficina|mecanico|pneu|pneus|oleo|troca de oleo|revisao|conserto do carro|conserto da moto|lava jato|manutencao do carro|manutencao da moto|manutencao'],
+    [/chip/, 'recarga|credito do celular|plano do celular'], [/conveniencia/, 'loja de conveniencia'],
+    [/higiene/, 'shampoo|sabonete|barbeiro|barbearia|corte de cabelo|cabelo|cabeleireiro|salao|perfume|desodorante|cosmeticos|creme'],
+    [/roupa|calcado/, 'camisa|camiseta|calca|sapato|sapatos|tenis|vestido|bermuda|sandalia|chinelo|blusa'], [/emprestimo/, 'emprestei|financiamento'], [/prejuizo/, 'multa|juros|perdi'],
+    [/estacionamento/, 'estacionei|zona azul|vaga'], [/lanche|food|restaurante|aliment/, 'ifood|pizza|pizzaria|hamburguer|restaurante|almoco|almocei|jantar|jantei|lanchei|lanchonete|padaria|cafe|sorvete|acai|pastel|salgado|marmita|comida|delivery|churrasco|sushi'],
+    [/uber|transporte/, 'taxi|onibus|metro|corrida|noventa e nove|passagem'], [/presente/, 'lembrancinha|aniversario'], [/reserva de emerg/, 'emergencia'], [/documento/, 'ipva|licenciamento|seguro do carro'],
+    [/terceiro/, 'decimo|decimo terceiro|13o'], [/trabalho|salario/, 'salario|pagamento|empresa'], [/extra/, 'freela|freelance|bico|servico|diaria'], [/venda/, 'vendi'], [/bonus/, 'comissao|premio|gratificacao'], [/aluguel/, 'aluguei|locacao']
+  ];
+
+  return (frase, D, agora) => {
+    const T = [], X = {frase: String(frase || '').trim(), tipo: '', valor: 0, categoria: '', cartao: '', movimento: '', data: '', quem: '', parcelas: 1, disseData: false};
+    for (const m of X.frase.normalize('NFC').matchAll(/r\$|\d[\d.,:/]*\d|\d|[\p{L}]+/giu)) T.push({o: m[0], n: limpo(m[0]), uso: false});
+    const n = i => T[i] && !T[i].uso ? T[i].n : '', usa = (a, b) => { for (let i = a; i < b; i++) T[i].uso = true; }, tem = (c, livre) => T.some(t => c.has(t.n) && !(livre && t.uso));
+    const junta = () => ' ' + T.map(t => t.n).join(' ') + ' ', diz = r => new RegExp(` (${r}) `).test(junta());
+
+    // ----- números -----
+    const digito = s => { if (!/^\d/.test(s) || s.includes('/')) return null; let t = s.replace(/[.,:](?=\d{3}(\D|$))/g, m => m === ',' ? ',' : ''); t = t.replace(/[,:]/g, '.'); const v = Number(t); return isFinite(v) ? {v, dec: /\.\d{1,2}$/.test(t)} : null; };
+    // Até 999, por extenso ou em algarismos.
+    function grupo(i) {
+      const d = digito(n(i)); if (d) return {...d, f: i + 1};
+      let v = 0, f = i, nivel = 4, w;
+      for (let j = i; ; j = f + (n(f) === 'e' ? 1 : 0)) {
+        w = n(j); if (!w) break;
+        if (w in CT && nivel > 3) { v += CT[w]; nivel = 3; } else if (w in DZ && nivel > 2 && (j > f || f === i)) { v += DZ[w]; nivel = 2; } else if (w in DEZ && nivel > 2 && (j > f || f === i)) { v += DEZ[w]; nivel = 0; } else if (w in UN && nivel > 0 && (j > f || f === i)) { v += UN[w]; nivel = 0; } else break;
+        f = j + 1;
+      }
+      return f > i ? {v, f, dec: false} : null;
+    }
+    function numero(i) {
+      const a = n(i) === 'mil' ? {v: 1, f: i} : grupo(i); if (!a) return null;
+      if (n(a.f) !== 'mil') return a;
+      let r = {v: Math.round(a.v * 1000), f: a.f + 1, dec: false}; const k = n(r.f) === 'e' ? r.f + 1 : r.f, b = grupo(k); if (b && b.v < 1000 && !b.dec) r = {v: r.v + b.v, f: b.f, dec: false}; return r;
+    }
+
+    // ----- data -----
+    const [H, M0, D0] = agora.split('-').map(Number), pad = x => String(x).padStart(2, '0'), isoD = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`, menos = k => isoD(new Date(H, M0 - 1, D0 - k));
+    const ajusta = s => { const a = String(D.ano), y = s.slice(0, 4); return y === a ? s : y < a ? a + '-01-01' : a + '-12-31'; };
+    const poe = (dia, mes, ano) => { const y = ano || D.ano, u = new Date(y, mes, 0).getDate(); if (dia < 1 || dia > 31 || mes < 1 || mes > 12) return false; X.data = ajusta(`${y}-${pad(mes)}-${pad(Math.min(dia, u))}`); return X.disseData = true; };
+    const base = ajusta(agora), bM = +base.slice(5, 7), bD = +base.slice(8);
+    for (let i = 0; i < T.length && !X.disseData; i++) {
+      const w = n(i), b = w.match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?$/);
+      if (b) { if (poe(+b[1], +b[2], b[3] && (+b[3] < 100 ? 2000 + +b[3] : +b[3]))) usa(i > 0 && n(i - 1) === 'dia' ? i - 1 : i, i + 1); continue; }
+      if (w === 'hoje' || w === 'ontem' || w === 'anteontem') { X.data = ajusta(menos({hoje: 0, ontem: 1, anteontem: 2}[w])); X.disseData = true; usa(i, i + 1); continue; }
+      const cd = w === 'dia', k = cd ? i + 1 : i, g = n(k) === 'primeiro' ? {v: 1, f: k + 1} : grupo(k);
+      if (g && Number.isInteger(g.v) && !g.dec && g.v >= 1 && g.v <= 31) {
+        let f = g.f; if (cd && n(f) === 'o' && /^\d/.test(n(k))) f++; // 1º
+        const de = ['de', 'do'].includes(n(f)), m = MS.indexOf(n(de ? f + 1 : f)) + 1;
+        if (m) { f += de ? 2 : 1; const a = n(f) === 'de' ? n(f + 1) : ''; const y = /^20\d\d$/.test(a) ? +a : 0; if (poe(g.v, m, y)) usa(i, y ? f + 2 : f); continue; }
+        const nm = cd && n(f) === 'do' ? grupo(f + 1) : null;
+        if (nm && Number.isInteger(nm.v) && nm.v <= 12 && nm.v >= 1) { if (poe(g.v, nm.v)) usa(i, nm.f); continue; }
+        if (cd && poe(g.v, g.v > bD && bM > 1 ? bM - 1 : bM)) { usa(i, f); continue; }
+      }
+      const s = SEM.indexOf(w); if (s >= 0 && !VEZ.has(n(i + 1))) { const dw = new Date(H, M0 - 1, D0).getDay(); X.data = ajusta(menos((dw - s + 7) % 7 || (n(i + 1) === 'passada' || n(i + 1) === 'passado' ? 7 : 0))); X.disseData = true; usa(i, i + 1); for (let j = i + 1; ['feira', 'passada', 'passado'].includes(n(j)); j++) usa(j, j + 1); }
+    }
+
+    // ----- parcelas e valor -----
+    let cada = 0;
+    for (let i = 0; i < T.length; i++) {
+      const g = grupo(i); if (!g || !Number.isInteger(g.v) || g.v < 1) continue;
+      const ant = i > 1 && n(i - 1) === 'em' && /^(parcel|divid)/.test(n(i - 2)), v = VEZ.has(n(g.f));
+      if ((v || ant && !REAL.has(n(g.f))) && g.v <= 36) {
+        const f = v ? g.f + 1 : g.f, q = n(f) === 'de' ? numero(f + (n(f + 1) === 'r$' ? 2 : 1)) : null;
+        X.parcelas = g.v; if (q) cada = f + 1; usa(i, f); break;
+      }
+      i = g.f - 1;
+    }
+    const vs = [];
+    for (let i = 0; i < T.length; i++) {
+      const a = numero(i); if (!a) continue;
+      let {v, f, dec} = a, cur = n(i - 1) === 'r$'; const ini = cur ? i - 1 : i;
+      if (n(f) === 'centavos' || n(f) === 'centavo') { v /= 100; f++; cur = true; }
+      else {
+        if (REAL.has(n(f))) { cur = true; f++; }
+        if (!dec) {
+          const lig = ['e', 'com', 'virgula'].includes(n(f)), b = grupo(lig ? f + 1 : f), cent = b && Number.isInteger(b.v) && !b.dec && b.v < 100 && b.v > 0;
+          const c = cent && /^centavos?$/.test(n(b.f)), so = cent && b.v >= 10 && !VEZ.has(n(b.f)) && (lig || cur || /^\d{1,3}$/.test(n(i)) && /^\d\d$/.test(n(f)));
+          if (c || so) { v += b.v / 100; dec = true; f = b.f + (c ? 1 : 0); if (REAL.has(n(f))) { cur = true; f++; } }
+        } else if (/^centavos?$/.test(n(f))) f++;
+      }
+      // "um presente" e "uma pizza" não são valor.
+      const artigo = f === i + 1 && ['um', 'uma'].includes(T[i].n) && !cur;
+      if (!artigo && v > 0) vs.push({v: Math.round(v * 100) / 100, ini, f, i, peso: (cur ? 2 : 0) + (dec ? 1 : 0)});
+      i = f - 1;
+    }
+    const V = cada && vs.find(x => x.i >= cada && x.i <= cada + 1) || vs.sort((a, b) => b.peso - a.peso || b.v - a.v)[0];
+    if (V && V.v <= 1e6) { X.valor = V.v; if (cada && V.i >= cada && V.i <= cada + 1) X.valor = Math.round(V.v * X.parcelas * 100) / 100; usa(V.ini, V.f); }
+
+    // ----- nomes da planilha -----
+    const igual = (a, b) => a === b || a.length > 3 && b.length > 3 && (a.replace(/s$/, '') === b.replace(/s$/, '') || a.length > 5 && b.length > 5 && a.slice(0, 6) === b.slice(0, 6));
+    const pal = s => (limpo(s).match(/[a-z]+|\d+/g) || []).filter(w => !['e', 'de', 'da', 'do', 'p', 'para', 'a', 'o'].includes(w));
+    const FRACA = conj('pix dinheiro cartao conta');
+    function acha(lista) {
+      const fr = junta(); let m = null;
+      lista.forEach(nome => {
+        const ps = pal(nome), l = limpo(nome); let s = 0, pos = 1e9; const us = [];
+        ps.forEach(p => { const i = T.findIndex(t => !t.uso && igual(t.n, p)); if (i >= 0) { s += FRACA.has(p) ? .1 : 1; us.push(i); if (i < pos) pos = i; } });
+        s = s / (ps.length || 1); if (us.length && s >= .3) s = .5 + s / 2 + us.length / 100; else s = 0;
+        for (const [r, w] of SIN) if (r.test(l)) { const a = fr.match(new RegExp(` (${w}) `)); if (a && s < .9) { s = .9; pos = fr.slice(0, a.index).split(' ').length - 1; us.length = 0; } }
+        if (s && (!m || s > m.s + 1e-9 || Math.abs(s - m.s) < 1e-9 && pos < m.pos)) m = {nome, s, pos, us};
+      });
+      return m;
+    }
+    const gastos = D.gastos.filter(c => !/^fatura/i.test(c)), cofs = D.cofrinhos.map(c => c.nome), cofPal = diz('cofrinho|cofrinhos|caixinha');
+    const nomesCartao = c => new Set(pal(c + ' ' + D.meses.flatMap(m => (m.faturas || []).filter(f => f[0] === c).map(f => f[1])).filter((x, i, t) => t.indexOf(x) === i).join(' ')).map(w => w === 'minha' ? 'meu' : w).filter(w => !['fatura', 'cartao', 'credito'].includes(w)));
+    function qualCartao(lista) {
+      const p = lista.map(c => { const s = nomesCartao(c); return {c, k: [...s].filter(w => T.some(t => !t.uso && igual(t.n === 'minha' ? 'meu' : t.n, w))).length}; }).sort((a, b) => b.k - a.k);
+      const r = lista.length === 1 ? lista[0] : p[0] && p[0].k && (!p[1] || p[1].k < p[0].k) ? p[0].c : '';
+      if (r) { const s = nomesCartao(r); T.forEach(t => { if ([...s].some(w => igual(t.n, w))) t.uso = true; }); } return r;
+    }
+    const marca = m => { X.categoria = m ? m.nome : ''; if (m) m.us.forEach(i => T[i].uso = true); };
+
+    // ----- o que foi -----
+    const debito = diz('pix|debito|dinheiro|boleto|transferencia|transferi|da conta|na conta'), marcas = new Set(D.cartoes.map(c => pal(c)[0]).filter(w => w && w.length > 3 && w !== 'cartao')); // o banco vem primeiro no nome do cartão
+    const credito = !diz('debito') && (diz('cartao|credito') || X.parcelas > 1 || T.some(t => marcas.has(t.n)));
+    if (diz('fatura|faturas') && !diz('comprei|compra|gastei')) {
+      X.tipo = 'fatura';
+      if (!X.disseData) { const i = T.findIndex(t => MS.includes(t.n)); X.data = i >= 0 ? `${D.ano}-${pad(MS.indexOf(T[i].n) + 1)}-01` : base; }
+      const fs = D.meses[+X.data.slice(5, 7) - 1].faturas || [], c = qualCartao(fs.map(f => f[0])), f = fs.find(f => f[0] === c);
+      // Já paga ou sem valor: o app mostra a lista para a pessoa escolher.
+      if (f && f[2] !== 'Pago' && (f[3] || f[5])) { X.cartao = c; X.categoria = f[1]; if (f[4]) X.data = f[4]; X.fixo = f[3] > 0; if (X.fixo) X.valor = f[3]; }
+      X.parcelas = 1; return X;
+    }
+    const mc = acha(cofs), mg = acha(gastos), mr = acha(D.rendas), rec = tem(RECEBI) || diz('me pagou|me pagaram|me mandou|me mandaram'), gas = tem(GASTEI), noCof = cofPal || mc && mc.s >= (mg ? mg.s : 0);
+    const mv = tem(RENDEU) ? 'Rendimento' : tem(TIREI) ? 'Retirada' : tem(GUARDEI) || tem(PUS) && noCof ? 'Depósito' : '';
+    if (mv && !(rec && !cofPal) && !(gas && !noCof) || cofPal) { X.tipo = 'cofrinho'; X.movimento = mv; }
+    else if (rec) X.tipo = 'entrada';
+    else if (!gas && mr && mr.s > (mg ? mg.s : 0) && !credito) X.tipo = 'entrada';
+    else if (!gas && !debito && !credito && mc && mc.s >= (mg ? mg.s : 0)) X.tipo = 'cofrinho';
+    else if (gas || debito || credito || mg) X.tipo = credito ? 'cartao' : debito ? 'conta' : 'saida';
+    if (X.tipo === 'cartao') X.cartao = qualCartao(D.cartoes); else X.parcelas = 1;
+    if (X.tipo) marca(X.tipo === 'cofrinho' ? mc : X.tipo === 'entrada' ? mr : mg);
+    // O que sobrou da frase vira o detalhe, se for curto.
+    const resto = T.map((t, i) => ({...t, i})).filter(t => !t.uso && !VAZIAS.has(t.n) && !(credito && marcas.has(t.n)) && !/^\d/.test(t.n) && ![RECEBI, GASTEI, GUARDEI, TIREI, RENDEU, PUS, VEZ].some(c => c.has(t.n)));
+    if (resto.length && resto.length <= 5) { const q = T.slice(resto[0].i, resto[resto.length - 1].i + 1).filter((t, k) => !t.uso && (resto.some(r => r.i === k + resto[0].i) || /^(de|da|do|das|dos|e)$/.test(t.n))).map(t => t.o).join(' ').slice(0, 60); X.quem = q.charAt(0).toUpperCase() + q.slice(1); }
+    if (!X.data) X.data = base;
+    return X;
+  };
+})();
+if (typeof module !== 'undefined') module.exports = entende;
