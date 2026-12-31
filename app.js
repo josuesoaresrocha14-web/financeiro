@@ -199,7 +199,7 @@ const telas = {
   },
   investimentos: {
     monta: () => [abre('Total', 'he'),
-      h('section', {class: 'larga'}, h('h2', null, 'Seus cofrinhos'), h('p', {class: 'sub'}, 'Eles enchem quando você deposita e esvaziam quando você retira.'), partes.pt = h('div', {class: 'potes'}, D.cofrinhos.map((c, k) => pote(c, k)))),
+      h('section', {class: 'larga'}, h('h2', null, 'Seus cofrinhos'), h('p', {class: 'sub'}, 'Eles enchem quando você deposita e esvaziam quando você retira.'), partes.pt = h('div', {class: 'potes'}, D.cofrinhos.map((c, k) => pote(c, k))), PEDE && !gira.on && !calmo && h('button', {type: 'button', id: 'mov', class: 'mais', onclick: ligaMov}, 'Mexer com o celular')),
       h('section', null, h('h2', null, 'Quanto da renda você guardou'), h('div', {class: 'aro'}, h('div', null, partes.aro = aro(), h('div', {class: 'pc', id: 'pc'})), h('p', {id: 'pct'}))),
       partes.tx = cartaoG('% da renda guardada por mês', 'Depósitos nos cofrinhos ÷ o que entrou.', ''),
       h('div', {class: 'trio larga'}, quad('Depositou', 'i1', 'qe'), quad('Retirou', 'i2', 'qs'), quad('Rendeu', 'i3', 'qi'), quad('Resultado', 'i4', 'qb')),
@@ -213,7 +213,7 @@ const telas = {
       const ini = soma(D.cofrinhos, c => c.inicial); poe('#hes', t - ini ? `${R(Math.abs(t - ini))} ${t > ini ? 'a mais' : 'a menos'} que no começo do ano` : 'Igual ao começo do ano');
       sal.forEach((v, k) => {
         const p = partes.pt.children[k], q = t > 0 ? Math.max(0, v) / t : 0, ant = p._s; p._s = v; numero(p.querySelector('.val'), v); p.querySelector('.fr').textContent = pct(q * 100) + ' do total';
-        const sobe = () => { p.querySelector('.agua').style.transform = `translateY(${q ? 96 - q * 88 : 105}%)`; }; ant === undefined ? depois(sobe) : sobe();
+        p._y = q ? .96 - q * .88 : 1.05; const sobe = () => { if (!gira.on) p.querySelector('.agua').style.transform = `translateY(${p._y * 100}%)`; else acorda(); }; ant === undefined ? depois(sobe) : sobe();
         if (ant !== undefined && ant !== v && !partes._troca) { p.classList.remove('sobe', 'desce', 'mexe'); void p.offsetWidth; p.classList.add('mexe', v > ant ? 'sobe' : 'desce'); setTimeout(() => p.classList.remove('sobe', 'desce', 'mexe'), 3000); }
       });
       numero($('#pc'), tx, pct); const ar = partes.aro; anima(ar, [Math.min(100, tx || 0)], x => ar.lastChild.setAttribute('stroke-dasharray', `${x[0]} 100`));
@@ -233,9 +233,36 @@ const telas = {
 };
 function aro() { const s = svg('svg', {viewBox: '0 0 42 42', 'aria-hidden': 'true'}); s.append(svg('circle', {cx: 21, cy: 21, r: 15.915, style: 'stroke:var(--soft);stroke-width:5'}), svg('circle', {cx: 21, cy: 21, r: 15.915, 'stroke-dasharray': '0 100', transform: 'rotate(-90 21 21)', style: 'stroke:var(--s7);stroke-width:5'})); return s; }
 function pote(c, k) {
-  const o = svg('svg', {viewBox: '0 0 200 10', preserveAspectRatio: 'none', 'aria-hidden': 'true'}); o.append(svg('path', {d: 'M0 5Q12.5 0 25 5T50 5T75 5T100 5T125 5T150 5T175 5T200 5V10H0Z'}));
+  const o = svg('svg', {viewBox: '0 0 800 10', preserveAspectRatio: 'none', 'aria-hidden': 'true'}); o.append(svg('path', {d: 'M0 5Q12.5 0 25 5' + Array.from({length: 31}, (_, i) => `T${50 + i * 25} 5`).join('') + 'V10H0Z'}));
   return h('div', {class: 'pote', css: `--k:var(--c${k})`}, h('div', {class: 'vidro', 'aria-hidden': 'true'}, h('div', {class: 'den'}, h('div', {class: 'agua'}, o)), h('div', {class: 'gota'})), h('div', {class: 'nome'}, c.nome), h('div', {class: 'val'}), h('div', {class: 'sm mut fr'}));
 }
+// ---------- o líquido acompanha o celular ----------
+const gira = {on: false, ouve: false, alvo: 0, a: 0, v: 0, raf: 0, t: 0}, SENSOR = window.DeviceOrientationEvent, PEDE = !!SENSOR && typeof SENSOR.requestPermission === 'function';
+const GRADE = Array.from({length: 384}, (_, i) => [(i % 16 + .5) / 16 - .5, (Math.floor(i / 16) + .5) / 24 - .5]);
+function inclina(e) {
+  if (vista !== 'investimentos' || e.beta === null || e.gamma === null) return;
+  const g = Math.PI / 180, b = e.beta * g, c = e.gamma * g, o = ((screen.orientation && screen.orientation.angle) || window.orientation || 0) * g, x = Math.cos(b) * Math.sin(c), y = -Math.sin(b), sx = x * Math.cos(o) - y * Math.sin(o), sy = x * Math.sin(o) + y * Math.cos(o);
+  if (!gira.on) { gira.on = true; const bt = $('#mov'); if (bt) bt.hidden = true; }
+  if (Math.hypot(sx, sy) > .2) gira.alvo = Math.atan2(-sx, -sy); // deitado na mesa não há para onde escorrer
+  acorda();
+}
+function acorda() { if (!gira.raf && gira.on) { gira.t = 0; gira.raf = requestAnimationFrame(balanca); } }
+function balanca(t) {
+  const ps = partes.pt && partes.pt.isConnected ? [...partes.pt.children] : []; gira.raf = 0; if (!ps.length) return;
+  const dt = Math.min(.034, gira.t ? (t - gira.t) / 1000 : .016), d = Math.atan2(Math.sin(gira.alvo - gira.a), Math.cos(gira.alvo - gira.a)); gira.t = t;
+  gira.v += (d * 70 - gira.v * 7) * dt; gira.a += gira.v * dt; let mexe = Math.abs(d) > .004 || Math.abs(gira.v) > .01;
+  const s = Math.sin(gira.a), c = Math.cos(gira.a);
+  for (const p of ps) {
+    const n = p._y === undefined ? 1.05 : p._y; if (p._n === undefined) p._n = n; p._n += (n - p._n) * Math.min(1, dt * 4); if (Math.abs(n - p._n) > .002) mexe = true; else p._n = n;
+    // Mesma quantidade de líquido em qualquer ângulo: acha a altura da superfície que deixa a mesma área embaixo.
+    const den = p.querySelector('.den'), w = den.clientWidth, h2 = den.clientHeight, f = 1 - p._n, pr = GRADE.map(([x, y]) => -x * w * s + y * h2 * c).sort((a, b) => a - b), k = (1 - f) * pr.length - .5, i = Math.max(0, Math.min(pr.length - 2, Math.floor(k))), q = f <= 0 ? pr[pr.length - 1] + 14 : pr[i] + (pr[i + 1] - pr[i]) * (k - i);
+    const ag = p.querySelector('.agua'); ag.style.transition = 'none'; ag.style.transform = `translate(${(-s * q).toFixed(2)}px,${(c * q + h2 / 2).toFixed(2)}px) rotate(${gira.a.toFixed(4)}rad)`;
+  }
+  if (mexe) gira.raf = requestAnimationFrame(balanca);
+}
+function escutaMov() { if (!gira.ouve) { gira.ouve = true; addEventListener('deviceorientation', inclina); } }
+async function ligaMov() { try { if (await SENSOR.requestPermission() === 'granted') { escutaMov(); $('#mov').hidden = true; } else toast('Sem permissão, a animação continua normal.'); } catch { toast('Este aparelho não liberou o movimento.'); } }
+if (SENSOR && !calmo) escutaMov(); // onde precisa de permissão, só chega algo depois do botão
 function ranking(host, obj, cor, clique) {
   const l = Object.entries(obj).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]), t = soma(l, x => x[1]), mx = l.length ? l[0][1] : 1, el = host._r || (host._r = {});
   host.classList.toggle('tem', !!clique && !!catSel); host.style.height = l.length * 56 + 'px';
@@ -252,7 +279,7 @@ function ranking(host, obj, cor, clique) {
 }
 
 // ---------- desenho ----------
-function monta() { partes = {}; $('#app').replaceChildren(...telas[vista].monta()); document.querySelectorAll('#abas [data-v]').forEach(b => b.dataset.v === vista ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')); semDica(); troca(); }
+function monta() { partes = {}; $('#app').replaceChildren(...telas[vista].monta()); marcaAba(); semDica(); troca(); }
 // troca: mudou o filtro. muda: chegaram dados novos (aí os cofrinhos pingam).
 function troca() { partes._troca = true; for (const k of ['li', 'mv']) if (partes[k]) partes[k]._troca = true; telas[vista].muda(); partes._troca = false; for (const k of ['li', 'mv']) if (partes[k]) partes[k]._troca = false; }
 function cabeca() {
@@ -312,8 +339,12 @@ $('#fcon').onsubmit = async e => {
   finally { b.disabled = false; b.textContent = 'Ligar'; }
 };
 $('#olho').onclick = () => { oculto = !oculto; guarda.set('oculto', oculto ? '1' : '0'); cabeca(); troca(); };
+// O Lançar abre por baixo do menu, que continua valendo. Sair pelo menu guarda o que já foi preenchido; o ✕ descarta.
+let guardaLan = false;
+function marcaAba() { const l = $('#lan').open; document.querySelectorAll('#abas button').forEach(b => (l ? b.id === 'mais' : b.dataset.v === vista) ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')); }
+function mostraLan() { guardaLan = false; if ($('#lan').open) return; $('#lan').show(); document.body.classList.add('lancando'); $('#app').inert = $('header').inert = $('#aviso').inert = true; semDica(); marcaAba(); }
 function abreAba(v) { vista = v; catSel = null; todos = false; guarda.set('vista', v); monta(); scrollTo(0, 0); }
-document.querySelectorAll('#abas [data-v]').forEach(b => b.onclick = () => abreAba(b.dataset.v));
+document.querySelectorAll('#abas [data-v]').forEach(b => b.onclick = () => { if ($('#lan').open) { guardaLan = !!L && !['tipo', 'voz', 'teste'].includes(L.passo); $('#lan').close(); } abreAba(b.dataset.v); });
 let larg = innerWidth; addEventListener('resize', () => { if (innerWidth !== larg) { larg = innerWidth; troca(); } });
 
 // ---------- lançar ----------
@@ -367,7 +398,7 @@ const caminho = () => CAMINHO[L.tipo === 'fatura' && L.fixo ? 'fixa' : L.tipo] |
 const falta = {qual: () => !L.cartao, tipo: () => !L.tipo, como: () => !['conta', 'cartao'].includes(L.tipo), cartao: () => !D.cartoes.includes(L.cartao), mov: () => !L.movimento, valor: () => !L.valor, cat: () => !L.categoria, fim: () => true};
 function faltaPonte() {
   L = null; $('#lan').replaceChildren(h('div', {class: 'tela'}, h('h2', null, 'Falta um passo'), h('p', null, 'Para usar isso, a ponte com a planilha precisa ser atualizada uma vez, no computador.'), h('p', null, h('a', {href: 'ligar.html#atualizar', target: '_blank', rel: 'noopener'}, 'Ver o passo a passo')), h('button', {type: 'button', class: 'largo', onclick: abreVoz}, 'Testar por voz'), h('button', {type: 'button', class: 'forte largo', onclick() { $('#lan').close(); atualiza(); }}, 'Entendi')));
-  if (!$('#lan').open) $('#lan').showModal();
+  mostraLan();
 }
 function novoLan() {
   const n = iso(new Date()), a = String(D.ano), dt = n.slice(0, 4) === a ? n : n < a ? a + '-01-01' : a + '-12-31';
@@ -376,7 +407,7 @@ function novoLan() {
 function abreLan(x) {
   if (!exemplo && !(D.versao >= 2)) return faltaPonte();
   L = x ? {...x} : novoLan();
-  L.passo = x ? 'fim' : 'tipo'; if (!$('#lan').open) $('#lan').showModal(); tela();
+  L.passo = x ? 'fim' : 'tipo'; mostraLan(); tela();
 }
 function segue() {
   if (!L.voz && L.passo === 'tipo' && L.tipo === 'fatura' && !exemplo && !(D.versao >= 3)) return faltaPonte();
@@ -390,7 +421,7 @@ function volta() {
   if (L.muda && !caminho().some(p => p !== 'fim' && falta[p]())) { L.muda = false; L.passo = 'fim'; return tela(-1); }
   const c = caminho(), i = c.indexOf(L.passo); if (i <= 0) return $('#lan').close(); L.passo = c[i - 1]; tela(-1);
 }
-$('#lan').addEventListener('cancel', e => { if (L && L.passo !== 'tipo') { e.preventDefault(); volta(); } });
+addEventListener('keydown', e => { if (e.key === 'Escape' && $('#lan').open) { e.preventDefault(); L ? volta() : $('#lan').close(); } });
 // As que ele mais usa vêm primeiro. Fatura fica de fora porque a planilha já calcula pelas compras.
 function opcoes() {
   if (L.tipo === 'cofrinho') return D.cofrinhos.map(c => c.nome);
@@ -457,7 +488,7 @@ function paraVoz(msg) {
   const o = ouvindo; ouvindo = null; if (o) { clearTimeout(o.t); try { o.r.abort(); } catch {} }
   const m = $('#vm'); if (m) m.classList.remove('on'); if (msg && $('#vs')) $('#vs').textContent = msg;
 }
-function abreVoz() { paraVoz(); L = novoLan(); L.passo = 'voz'; if (!$('#lan').open) $('#lan').showModal(); tela(); }
+function abreVoz() { paraVoz(); L = novoLan(); L.passo = 'voz'; mostraLan(); tela(); }
 function ouve() {
   if (ouvindo) return paraVoz('Toque no microfone e fale');
   if (!Fala) { paraVoz(DITE); return $('#vt').focus(); }
@@ -476,7 +507,7 @@ function entendeu(frase) {
   if (x.tipo === 'fatura' && !D.meses.some(m => (m.faturas || []).length)) return faltaPonte();
   L = {...novoLan(), ...x, voz: x.frase, muda: true}; L.passo = caminho().find(p => falta[p]()); if (L.passo === 'fim') L.muda = false; tela();
 }
-$('#lan').addEventListener('close', () => paraVoz());
+$('#lan').addEventListener('close', () => { paraVoz(); document.body.classList.remove('lancando'); $('#app').inert = $('header').inert = $('#aviso').inert = false; marcaAba(); });
 function tela(dir = 1) {
   const [tit, corpo, foco] = TELAS[L.passo](), c = caminho(), i = c.indexOf(L.passo), t = h('h2', {tabindex: -1}, tit);
   $('#lan').replaceChildren(h('div', {class: 'lt'}, i ? h('button', {type: 'button', class: 'ico', 'aria-label': 'Voltar', onclick: volta}, '‹') : h('span'), h('div', {class: 'prog', 'aria-hidden': 'true'}, h('i', {style: `width:${(i + 1) / c.length * 100}%`})), h('button', {type: 'button', class: 'ico', 'aria-label': 'Fechar', onclick: () => $('#lan').close()}, '✕')),
@@ -492,7 +523,7 @@ function manda(e) {
   if (exemplo) { recebe(n); return toast(`${frase(x)}: só no exemplo`); }
   poeFila([...fila, x]); recebe(n); envia();
 }
-$('#mais').onclick = () => abreLan();
+$('#mais').onclick = () => { if (guardaLan && L && !$('#lan').open) { mostraLan(); tela(0); } else abreLan(); };
 
 // ---------- exemplo (números inventados) ----------
 function DEMO() {
