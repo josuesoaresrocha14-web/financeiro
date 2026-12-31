@@ -13,7 +13,7 @@ function doPost(e) {
   let r;
   try {
     const p = JSON.parse(e && e.postData && e.postData.contents || '{}');
-    r = p.acao === 'lancar' ? travado(() => lancar(p)) : p.acao === 'desfazer' ? travado(() => desfazer(p)) : ler(p);
+    r = p.acao === 'lancar' ? travado(() => lancar(p)) : p.acao === 'desfazer' ? travado(() => desfazer(p)) : p.acao === 'cadastrar' ? travado(() => cadastrar(p)) : ler(p);
   } catch (x) { r = {erro: String(x && x.message || x)}; }
   return ContentService.createTextOutput(JSON.stringify(r)).setMimeType(ContentService.MimeType.JSON);
 }
@@ -243,6 +243,50 @@ function lerC(ss, livros) {
     return {saida: e[5], entrada: e[0], saldo: e[8], inicial: e[7], fatura: Math.round(fat.reduce((a, f) => a + f.valor * 100, 0)) / 100, proxima: e[9], aPagar: e[6], aReceber: e[1],
       saidas: saidas, entradas: entradas, cartao: cartao, faturas: fx.filter(f => f.tipo !== 'renda').map(fixo), rendas: fx.filter(f => f.tipo === 'renda').map(f => fixo(f).map((x, i) => i === 2 && x ? 'Recebido' : x))};
   });
-  return {ok: true, versao: 5, carteira: true, ano: ano, anos: Object.keys(livros).map(Number).sort(), gastos: lista(['L15:L39', 'O15:O39']), rendas: lista(['M43:M58']), cartoes: lista(['C15:C18']), meses: meses,
+  return {ok: true, versao: 6, carteira: true, cad: {grupos: lista(['P51:P58']), bancos: lista(['O43:O58']), tipos: lista(['L43:L58']), pessoas: lista(['P43:P49']), inicial: num(menu.getRange('G7').getValue()), guardar: num(menu.getRange('G8').getValue())}, ano: ano, anos: Object.keys(livros).map(Number).sort(), gastos: lista(['L15:L39', 'O15:O39']), rendas: lista(['M43:M58']), cartoes: lista(['C15:C18']), meses: meses,
     cofrinhos: menu.getRange('C43:G58').getValues().filter(l => txt(l[0])).map(l => ({nome: txt(l[0]), inicial: num(l[4])})), lancamentos: lanc};
+}
+
+// Cadastros no Menu. Cada um ocupa a primeira linha livre da lista dele.
+function cadastrar(p) {
+  const ss = SpreadsheetApp.openById(escolhe(anos(), p.ano)); if (!carteira(ss)) throw new Error('O cadastro pelo app só funciona na Carteira');
+  const m = ss.getSheetByName('Menu'), ano = Number(m.getRange('G6').getValue()), c = p.campos || {}, t = v => String(v || '').replace(/\s+/g, ' ').trim().slice(0, 40), igual = (a, b) => t(a).toLowerCase() === t(b).toLowerCase();
+  const texto = (v, o) => { const x = t(v); if (!x) throw new Error('Preencha ' + o); if (/^[=+\-@'\d]/.test(x)) throw new Error('Comece ' + o + ' com uma letra'); return x; };
+  const valor = (v, o, zero) => { const n = Math.round(Number(v) * 100) / 100; if (!isFinite(n) || n < 0 || n > 100000000 || !zero && !n) throw new Error('Preencha ' + o); return n; };
+  const dia = (v, o) => { const n = Number(v); if (!(n >= 1 && n <= 31 && n % 1 === 0)) throw new Error('Escolha ' + o); return n; };
+  const da = (f, v, o) => { const x = [].concat.apply([], f.map(r => m.getRange(r).getValues())).map(l => String(l[0])).filter(x => x.trim() && igual(x, v))[0]; if (!x) throw new Error('Escolha ' + o); return x; };
+  const vaga = (a, z, col, larg) => { const i = m.getRange(a, col, z - a + 1, larg).getValues().findIndex(l => l.every(x => String(x).trim() === '')); return i < 0 ? 0 : a + i; };
+  const unico = (f, v) => { if ([].concat.apply([], f.map(r => m.getRange(r).getValues())).some(l => igual(l[0], v))) throw new Error(v + ' já está cadastrado'); };
+  const cheio = () => { throw new Error('Essa lista está cheia no Menu'); }, dentro = (lin, col, v) => poeC(m.getRange(lin, col, 1, v.length), v), ok = x => { SpreadsheetApp.flush(); return {ok: true, cadastrado: x}; };
+  if (p.tipo === 'saldo') { dentro(7, 7, [valor(c.valor, 'o saldo', true)]); return ok('Saldo de janeiro'); }
+  if (p.tipo === 'guardar') { dentro(8, 7, [valor(c.valor, 'o valor', true)]); return ok('Quanto guardar por mês'); }
+  const nome = texto(c.nome, 'o nome');
+  if (p.tipo === 'cartao') {
+    unico(['C15:C18'], nome); const l = vaga(15, 18, 3, 4) || cheio(), quem = t(c.quem) ? texto(c.quem, 'o dono') : '', fecha = dia(c.fecha, 'o dia que fecha'), vence = dia(c.vence, 'o dia que vence');
+    if (quem && !m.getRange('P43:P49').getValues().some(x => igual(x[0], quem))) dentro(vaga(43, 49, 16, 1) || cheio(), 16, [quem]);
+    dentro(l, 3, [nome, quem ? da(['P43:P49'], quem, 'o dono') : '', fecha, vence]); return ok(nome);
+  }
+  if (p.tipo === 'classe') {
+    unico(['L15:L39', 'O15:O39'], nome); const g = da(['P51:P58'], c.grupo, 'o grupo'), a = vaga(15, 39, 12, 1), b = a ? 0 : vaga(15, 39, 15, 1); if (!a && !b) cheio();
+    dentro(a || b, a ? 12 : 15, [nome, g]); return ok(nome);
+  }
+  if (p.tipo === 'grupo') { unico(['P51:P58'], nome); dentro(vaga(51, 58, 16, 1) || cheio(), 16, [nome]); return ok(nome); }
+  if (p.tipo === 'invest') {
+    unico(['C43:C58'], nome); const l = vaga(43, 58, 3, 6) || cheio();
+    dentro(l, 3, [nome, da(['L43:L58'], c.tipo, 'o tipo'), da(['O43:O58'], c.banco, 'o banco'), '', valor(c.tinha, 'quanto já tinha', true), Number(c.meta) ? valor(c.meta, 'a meta') : '']); return ok(nome);
+  }
+  if (p.tipo === 'renda' || p.tipo === 'fixa') {
+    const re = p.tipo === 'renda', a = re ? 22 : 30, z = re ? 26 : 39, cat = re ? da(['M43:M58'], c.cat, 'o tipo') : da(['L15:L39', 'O15:O39'], c.cat, 'a classificação'), mes = Number(c.mes);
+    if (!(mes >= 1 && mes <= 12 && mes % 1 === 0)) throw new Error('Escolha o mês em que começa');
+    const serial = k => Date.UTC(ano, k - 1, 1) / 864e5 + 25569, linha = [nome, cat, dia(c.dia, 'o dia'), valor(c.valor, 'o valor'), serial(mes), ''], l = vaga(a, z, 3, 6) || cheio();
+    // Mesmo nome e tipo, ainda sem fim: é mudança de valor. A linha antiga termina no mês anterior e os meses passados não mudam.
+    const k = m.getRange(a, 3, z - a + 1, 6).getValues().findIndex(x => igual(x[0], nome) && igual(x[1], cat) && x[5] === '');
+    if (k >= 0) {
+      const de = m.getRange(a + k, 7).getValue(), n = de instanceof Date ? (Number(Utilities.formatDate(de, ss.getSpreadsheetTimeZone(), 'yyyy')) - ano) * 12 + Number(Utilities.formatDate(de, ss.getSpreadsheetTimeZone(), 'M')) : 0;
+      if (mes <= n || mes === 1) throw new Error(nome + ' já está cadastrado. Para mudar o valor, escolha um mês depois do começo');
+      dentro(a + k, 8, [serial(mes - 1)]);
+    }
+    dentro(l, 3, linha); return ok(nome);
+  }
+  throw new Error('Cadastro desconhecido');
 }

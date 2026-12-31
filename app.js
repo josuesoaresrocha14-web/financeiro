@@ -300,7 +300,7 @@ function cabeca() {
 const vazia = d => !d.lancamentos.length && !d.cofrinhos.some(c => c.inicial) && !d.meses.some(m => m.entradas.length || m.saidas.length || m.cartao.length || m.inicial);
 function aviso() {
   const a = $('#aviso'); a.hidden = !exemplo && !vazia(D); if (a.hidden) return;
-  if (!exemplo) return a.replaceChildren(h('p', null, h('strong', null, 'Planilha ligada, ainda sem lançamentos. '), h('span', {class: 'mut'}, 'O painel se preenche sozinho quando você lançar.')), h('div', null, h('button', {type: 'button', class: 'forte', onclick() { exemplo = true; inicio(DEMO()); }}, 'Ver como fica com dados')));
+  if (!exemplo) return a.replaceChildren(h('p', null, h('strong', null, 'Planilha ligada, ainda sem lançamentos. '), h('span', {class: 'mut'}, 'O painel se preenche sozinho quando você lançar.')), h('div', null, D.carteira && h('button', {type: 'button', class: 'forte', onclick: () => abreCad()}, 'Cadastrar'), h('button', {type: 'button', class: 'forte', onclick() { exemplo = true; inicio(DEMO()); }}, 'Ver como fica com dados')));
 
   a.replaceChildren(h('p', null, h('strong', null, 'Dados de exemplo. '), h('span', {class: 'mut'}, url ? 'Estes números são inventados.' : 'Estes números são inventados. Ligue a planilha para ver os seus.')), h('div', null, h('button', {type: 'button', class: 'forte', onclick: url ? voltar : abreDlg}, url ? 'Voltar para a minha' : 'Ligar planilha'), h('button', {type: 'button', onclick: () => simula(DEP)}, 'Simular depósito'), h('button', {type: 'button', onclick: () => simula(RET)}, 'Simular retirada')));
 }
@@ -447,7 +447,7 @@ function volta() {
   if (L.muda && !caminho().some(p => p !== 'fim' && falta[p]())) { L.muda = false; L.passo = 'fim'; return tela(-1); }
   const c = caminho(), i = c.indexOf(L.passo); if (i <= 0) return $('#lan').close(); L.passo = c[i - 1]; tela(-1);
 }
-addEventListener('keydown', e => { if (e.key === 'Escape' && $('#lan').open) { e.preventDefault(); L ? volta() : $('#lan').close(); } });
+addEventListener('keydown', e => { if (e.key === 'Escape' && $('#lan').open) { e.preventDefault(); L ? volta() : K ? voltaCad() : $('#lan').close(); } });
 // As que ele mais usa vêm primeiro. Fatura fica de fora porque a planilha já calcula pelas compras.
 function opcoes() {
   if (L.tipo === 'cofrinho') return D.cofrinhos.filter(c => !c.livre).map(c => c.nome);
@@ -462,7 +462,7 @@ function usos() {
 const cartoesOp = (l, sel, f) => h('div', {class: 'ops'}, l.map(([k, n, sub, cor]) => h('button', {type: 'button', 'aria-pressed': String(sel === k), onclick: () => { f(k); segue(); }}, cor && h('i', {style: `background:var(${cor})`}), h('span', null, h('b', null, n), sub && h('small', null, sub)), h('em', {'aria-hidden': 'true'}, '›'))));
 const TELAS = {
   tipo: () => ['O que você quer lançar?', h('div', null, cartoesOp([['saida', 'Saída', 'Gastei ou paguei algo', '--s2'], ['entrada', 'Entrada', 'Recebi dinheiro', '--s3'], ['cofrinho', D.carteira ? 'Investimento' : 'Cofrinho', 'Guardei ou retirei', '--s7'],
-    D.carteira ? ['fatura', 'Paguei uma conta', 'Fatura do cartão ou conta de todo mês', '--s1'] : ['fatura', 'Paguei a fatura', 'Marcar a fatura do cartão como paga', '--s1'], ...(D.meses.some(m => (m.rendas || []).length) ? [['renda', 'Recebi a renda fixa', 'Salário e outras cadastradas no Menu', '--s4']] : [])], ['conta', 'cartao'].includes(L.tipo) ? 'saida' : L.tipo, k => { if (k === 'saida' && ['conta', 'cartao'].includes(L.tipo)) return; if (k !== L.tipo) { L.categoria = L.cartao = ''; L.sug = []; if (!L.voz) L.valor = 0; L.fixo = false; } if (k !== 'saida') L.parcelas = 1; L.tipo = k; }), !L.voz && h('button', {type: 'button', class: 'falar', onclick() { abreVoz(); ouve(); }}, mic(), h('span', null, h('b', null, 'Está com pressa?'), h('small', null, 'Fale aqui que nós lançamos para você.'))))],
+    D.carteira ? ['fatura', 'Paguei uma conta', 'Fatura do cartão ou conta de todo mês', '--s1'] : ['fatura', 'Paguei a fatura', 'Marcar a fatura do cartão como paga', '--s1'], ...(D.meses.some(m => (m.rendas || []).length) ? [['renda', 'Recebi a renda fixa', 'Salário e outras cadastradas no Menu', '--s4']] : [])], ['conta', 'cartao'].includes(L.tipo) ? 'saida' : L.tipo, k => { if (k === 'saida' && ['conta', 'cartao'].includes(L.tipo)) return; if (k !== L.tipo) { L.categoria = L.cartao = ''; L.sug = []; if (!L.voz) L.valor = 0; L.fixo = false; } if (k !== 'saida') L.parcelas = 1; L.tipo = k; }), !L.voz && D.carteira && !exemplo && h('button', {type: 'button', class: 'largo', css: 'margin:12px 0 0', onclick: () => abreCad()}, 'Cadastrar cartão, salário, contas…'), !L.voz && h('button', {type: 'button', class: 'falar', onclick() { abreVoz(); ouve(); }}, mic(), h('span', null, h('b', null, 'Está com pressa?'), h('small', null, 'Fale aqui que nós lançamos para você.'))))],
   como: () => ['Como você pagou?', cartoesOp([['conta', 'Pix ou débito', 'Sai do saldo na hora', '--s3'], ['cartao', 'Cartão de crédito', 'Entra na fatura', '--s1']], L.tipo, k => { L.tipo = k; if (k === 'cartao') L.cartao = D.cartoes.length === 1 ? D.cartoes[0] : ''; if (k === 'conta') L.parcelas = 1; })],
   cartao: () => ['Qual cartão?', cartoesOp(D.cartoes.map((c, i) => [c, c, '', '--s' + (i % 8 + 1)]), L.cartao, k => { L.cartao = k; })],
   qual: () => {
@@ -561,7 +561,7 @@ function entendeu(frase) {
   if (x.tipo === 'fatura' && !D.meses.some(m => (m.faturas || []).length)) return faltaPonte();
   L = {...novoLan(), ...x, voz: x.frase, auto: x.categoria, fora: x.data.slice(0, 4) !== String(D.ano) ? x.data : '', muda: true}; L.passo = caminho().find(p => falta[p]()); if (L.passo === 'fim') L.muda = false; tela();
 }
-$('#lan').addEventListener('close', () => { paraVoz(); document.body.classList.remove('lancando'); $('#app').inert = $('header').inert = $('#aviso').inert = false; marcaAba(); });
+$('#lan').addEventListener('close', () => { paraVoz(); K = null; document.body.classList.remove('lancando'); $('#app').inert = $('header').inert = $('#aviso').inert = false; marcaAba(); });
 function tela(dir = 1) {
   const [tit, corpo, foco] = TELAS[L.passo](), c = caminho(), i = c.indexOf(L.passo), t = h('h2', {tabindex: -1}, tit);
   $('#lan').replaceChildren(h('div', {class: 'lt'}, i ? h('button', {type: 'button', class: 'ico', 'aria-label': 'Voltar', onclick: volta}, '‹') : h('span'), h('div', {class: 'prog', 'aria-hidden': 'true'}, h('i', {style: `width:${(i + 1) / c.length * 100}%`})), h('button', {type: 'button', class: 'ico', 'aria-label': 'Fechar', onclick: () => $('#lan').close()}, '✕')),
@@ -578,6 +578,49 @@ function manda(e) {
   poeFila([...fila, x]); recebe(n); envia();
 }
 $('#mais').onclick = () => { if (guardaLan && L && !$('#lan').open) { mostraLan(); tela(0); } else abreLan(); };
+
+// ---------- cadastros (só na Carteira) ----------
+// Poucas perguntas por tela. O cadastro vai direto para o Menu da planilha, por isso precisa de internet.
+let K = null;
+const LST = () => D.cad || {}, nomesD = Array.from({length: 31}, (_, i) => [i + 1, 'Dia ' + (i + 1)]);
+const CAD = {
+  cartao: {n: 'Cartão', s: 'Nome, fechamento e vencimento', f: [[['nome', 'txt', 'Nome do cartão', 'Nubank'], ['quem', 'txt', 'De quem é?', 'Opcional']], [['fecha', 'dia', 'Fecha em que dia?'], ['vence', 'dia', 'Vence em que dia?']]]},
+  renda: {n: 'Renda fixa', s: 'Salário e outras que entram todo mês', f: [[['nome', 'txt', 'Quem paga?', 'Empresa'], ['cat', 'sel', 'Tipo', () => D.rendas]], [['valor', 'val', 'Valor por mês'], ['dia', 'dia', 'Cai em que dia?'], ['mes', 'mes', 'A partir de qual mês?']]], obs: 'Mudou o valor? Cadastre de novo com o mesmo nome e o mês da mudança. Os meses anteriores não mudam.'},
+  fixa: {n: 'Conta de todo mês', s: 'Aluguel, luz, internet', f: [[['nome', 'txt', 'Para quem você paga?', 'Imobiliária'], ['cat', 'sel', 'Classificação', () => D.gastos]], [['valor', 'val', 'Valor por mês'], ['dia', 'dia', 'Vence em que dia?'], ['mes', 'mes', 'A partir de qual mês?']]], obs: 'Mudou o valor? Cadastre de novo com o mesmo nome e o mês da mudança. Os meses anteriores não mudam.'},
+  invest: {n: 'Investimento', s: 'Cofrinho, CDB, LCI', f: [[['nome', 'txt', 'Nome', 'Reserva'], ['tipo', 'sel', 'Tipo', () => LST().tipos], ['banco', 'sel', 'Banco', () => LST().bancos]], [['tinha', 'val', 'Quanto já tinha em janeiro?', 0], ['meta', 'val', 'Meta', 0]]]},
+  classe: {n: 'Classificação de gasto', s: 'Aparece quando você lança uma saída', f: [[['nome', 'txt', 'Nome', 'Academia'], ['grupo', 'sel', 'Grupo', () => LST().grupos]]]},
+  grupo: {n: 'Grupo de gastos', s: 'Como Essencial e Supérfluo', f: [[['nome', 'txt', 'Nome do grupo', 'Lazer']]]},
+  saldo: {n: 'Saldo de janeiro', s: 'Só o dinheiro da conta, sem investimentos', f: [[['valor', 'val', 'Quanto tinha na conta?', 0]]]},
+  guardar: {n: 'Quanto guardar por mês', s: 'Sua meta mensal de investimento', f: [[['valor', 'val', 'Valor por mês', 0]]]}
+};
+function abreCad(tipo) {
+  if (!(D.versao >= 6)) return faltaPonte();
+  L = null; K = tipo ? {tipo, i: 0, c: tipo === 'saldo' ? {valor: LST().inicial} : tipo === 'guardar' ? {valor: LST().guardar} : {}} : null; mostraLan(); telaCad();
+}
+function voltaCad() { if (!K) return abreLan(); if (K.i) { K.i--; return telaCad(-1); } K = null; telaCad(-1); }
+function campoCad([k, t, rot, x], pronto) {
+  let e; const id = 'k-' + k;
+  if (t === 'txt') { e = h('input', {id, maxlength: 40, autocomplete: 'off', placeholder: x === 'Opcional' ? x : 'Ex.: ' + x, value: K.c[k] || ''}); e.oninput = () => { K.c[k] = e.value; pronto(); }; }
+  else if (t === 'val') { const p = () => { e.value = K.c[k] ? real.format(K.c[k]) : ''; }; e = h('input', {id, inputmode: 'numeric', autocomplete: 'off', placeholder: 'R$ 0,00'}); p(); e.oninput = () => { K.c[k] = Number(e.value.replace(/\D/g, '').slice(-10)) / 100; p(); e.setSelectionRange(e.value.length, e.value.length); pronto(); }; }
+  else { const l = t === 'dia' ? nomesD : t === 'mes' ? MESES.map((n, i) => [i + 1, n]) : (x() || []).map(n => [n, n]); if (t === 'mes' && !K.c[k]) K.c[k] = 1; e = h('select', {id}, h('option', {value: ''}, 'Escolha'), l.map(([v, n]) => h('option', {value: v}, n))); e.value = K.c[k] || ''; e.onchange = () => { K.c[k] = e.value; pronto(); }; }
+  return [h('p', {class: 'rot'}, h('label', {for: id}, rot)), e];
+}
+function telaCad(dir = 1) {
+  const T = K && CAD[K.tipo], fs = T && T.f[K.i], ult = T && K.i === T.f.length - 1; let corpo;
+  if (!T) corpo = h('div', {class: 'ops'}, Object.entries(CAD).map(([k, c], i) => h('button', {type: 'button', onclick: () => abreCad(k)}, h('i', {style: `background:var(--s${i % 8 + 1})`}), h('span', null, h('b', null, c.n), h('small', null, c.s)), h('em', {'aria-hidden': 'true'}, '›'))));
+  else {
+    const b = h('button', {type: 'submit', class: 'forte largo', id: 'kb'}, ult ? 'Salvar' : 'Continuar'), er = h('p', {role: 'alert', id: 'ke', css: 'color:#b3261e'}), pronto = () => { er.textContent = ''; b.disabled = fs.some(([k, t, r, x]) => x !== 'Opcional' && !(t === 'val' && x === 0) && !String(K.c[k] || '').trim()); };
+    corpo = h('form', {onsubmit: e => { e.preventDefault(); if (b.disabled) return; if (!ult) { K.i++; return telaCad(); } salvaCad(b, er); }}, fs.flatMap(f => campoCad(f, pronto)), ult && T.obs && h('p', {class: 'mut sm', css: 'margin-top:14px'}, T.obs), er, b); pronto();
+  }
+  const t = h('h2', {tabindex: -1}, T ? T.n : 'O que você quer cadastrar?');
+  $('#lan').replaceChildren(h('div', {class: 'lt'}, h('button', {type: 'button', class: 'ico', 'aria-label': 'Voltar', onclick: voltaCad}, '‹'), h('div', {class: 'prog', 'aria-hidden': 'true'}, h('i', {style: `width:${T ? (K.i + 2) / (T.f.length + 1) * 100 : 15}%`})), h('button', {type: 'button', class: 'ico', 'aria-label': 'Fechar', onclick: () => $('#lan').close()}, '✕')),
+    h('div', {class: 'tela' + (dir > 0 ? ' ida' : ' vinda')}, t, corpo)); $('#lan').scrollTop = 0; t.focus();
+}
+async function salvaCad(b, er) {
+  const k = K, nome = CAD[k.tipo].n; b.disabled = true; b.textContent = 'Salvando…';
+  try { const r = await busca(url, {acao: 'cadastrar', tipo: k.tipo, campos: k.c, ano: D.ano}); if (!r.cadastrado) throw Object.assign(new Error(), {msg: 'A ponte precisa ser atualizada.'}); toast(`${r.cadastrado}: salvo no Menu`); if (K === k) { K = null; telaCad(-1); } atualiza(); }
+  catch (e) { b.disabled = false; b.textContent = 'Salvar'; er.textContent = e.msg || `Sem internet. O cadastro (${nome}) não foi salvo.`; }
+}
 
 // ---------- exemplo (números inventados) ----------
 function DEMO() {
