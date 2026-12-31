@@ -21,6 +21,7 @@
 <header>
   <div class="top">
     <h1><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2 5 13.500h6L9.500 22 19 10h-6.200Z"/></svg>Vambora <button type="button" id="ano" disabled>2027</button></h1>
+    <button id="perfil" class="rosto" aria-label="Menu: carteira, perfil e senha"></button>
     <button id="olho" class="ico" aria-pressed="false" aria-label="Esconder valores"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.8"/><path class="risco" d="M4 4l16 16"/></svg></button>
     <button id="conexao" class="con"><i></i><span></span></button>
   </div>
@@ -44,6 +45,7 @@
   <p class="mut">Ele fica guardado só neste aparelho e vale como senha.</p><p id="err" role="alert"></p>
   <div class="acts"><button type="submit" class="forte" value="ok">Ligar</button><button type="button" id="fechar">Voltar</button><button type="button" id="sair" hidden>Desligar deste aparelho</button></div>
 </form></dialog>
+<div id="tranca" role="dialog" aria-modal="true" aria-label="Digite a senha" hidden></div>
 <script src="voz.js"></script>
 <script src="app.js"></script>
 </body>

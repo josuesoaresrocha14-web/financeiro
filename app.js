@@ -3,7 +3,33 @@ const $ = s => document.querySelector(s), MES = ['Jan', 'Fev', 'Mar', 'Abr', 'Ma
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 const URL_OK = /^https:\/\/script\.google\.com\/(a\/macros\/[^/]+|macros)\/s\/[\w-]+\/exec$/;
 const calmo = matchMedia('(prefers-reduced-motion:reduce)').matches;
-const guarda = {get(k) { try { return localStorage.getItem('fin-' + k); } catch { return null; } }, set(k, v) { try { v === null ? localStorage.removeItem('fin-' + k) : localStorage.setItem('fin-' + k, v); } catch {} }};
+const disco = {get(k) { try { return localStorage.getItem('fin-' + k); } catch { return null; } }, set(k, v) { try { v === null ? localStorage.removeItem('fin-' + k) : localStorage.setItem('fin-' + k, v); } catch {} }};
+// Com senha, os dados deste aparelho ficam cifrados no "cofre" e só abrem com ela. aberto: {chave, aes, sal, d}.
+const SIGILO = ['url', 'dados', 'hora', 'fila', 'ano', 'apelidos'], temCofre = () => !!disco.get('cofre');
+let aberto = null, escreve = Promise.resolve(), sujo = false;
+const guarda = {
+  get: k => SIGILO.includes(k) && temCofre() ? aberto && aberto.d[k] !== undefined ? aberto.d[k] : null : disco.get(k),
+  set(k, v) { if (!SIGILO.includes(k) || !aberto && !temCofre()) return disco.set(k, v); if (!aberto) return; v === null ? delete aberto.d[k] : aberto.d[k] = v; if (!sujo) { sujo = true; gravaCofre(); } }
+};
+const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''), b64 = b => { let t = ''; new Uint8Array(b).forEach(x => t += String.fromCharCode(x)); return btoa(t); }, de64 = t => Uint8Array.from(atob(t), c => c.charCodeAt(0));
+// Da senha saem duas partes: uma cifra o aparelho e a outra é a chave que a ponte confere. A senha em si não é guardada nem enviada.
+async function derivar(senha, sal) {
+  const m = await crypto.subtle.importKey('raw', new TextEncoder().encode(senha.normalize('NFC')), 'PBKDF2', false, ['deriveBits']);
+  const b = await crypto.subtle.deriveBits({name: 'PBKDF2', hash: 'SHA-256', salt: Uint8Array.from(sal.match(/../g), x => parseInt(x, 16)), iterations: 310000}, m, 512);
+  return {sal, chave: hex(b.slice(32)), aes: await crypto.subtle.importKey('raw', b.slice(0, 32), 'AES-GCM', false, ['encrypt', 'decrypt'])};
+}
+const novoSal = () => hex(crypto.getRandomValues(new Uint8Array(16)));
+function gravaCofre() {
+  return escreve = escreve.then(async () => {
+    sujo = false; const a = aberto; if (!a) return;
+    const iv = crypto.getRandomValues(new Uint8Array(12)), t = await crypto.subtle.encrypt({name: 'AES-GCM', iv}, a.aes, new TextEncoder().encode(JSON.stringify(a.d)));
+    if (aberto === a || a.fechando) disco.set('cofre', JSON.stringify({sal: a.sal, iv: b64(iv), t: b64(t)}));
+  }).catch(() => {});
+}
+async function abreCofre(senha) {
+  const c = JSON.parse(disco.get('cofre')), a = await derivar(senha, c.sal);
+  a.d = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name: 'AES-GCM', iv: de64(c.iv)}, a.aes, de64(c.t)))); return a;
+}
 const h = (tag, at, ...f) => {
   const e = document.createElement(tag);
   for (const k in at || {}) k.startsWith('on') ? e[k] = at[k] : k === 'css' ? e.style.cssText = at[k] : at[k] !== null && at[k] !== undefined && e.setAttribute(k, at[k]);
@@ -199,7 +225,7 @@ const telas = {
   },
   investimentos: {
     monta: () => [abre('Total', 'he'),
-      h('section', {class: 'larga'}, h('h2', null, D.carteira ? 'Seus investimentos' : 'Seus cofrinhos'), h('p', {class: 'sub'}, 'Eles enchem quando você deposita e esvaziam quando você retira.'), partes.pt = h('div', {class: 'potes'}, D.cofrinhos.map((c, k) => pote(c, k))), PEDE && !gira.on && !calmo && h('button', {type: 'button', id: 'mov', class: 'mais', onclick: ligaMov}, 'Mexer com o celular')),
+      h('section', {class: 'larga'}, h('h2', null, 'Seus cofrinhos'), h('p', {class: 'sub'}, D.cofrinhos.length ? 'Eles enchem quando você deposita e esvaziam quando você retira.' : 'Cadastre onde você guarda dinheiro e cada lugar vira um cofrinho aqui.'), partes.pt = h('div', {class: 'potes'}, D.cofrinhos.map((c, k) => pote(c, k))), !D.cofrinhos.length && D.carteira && h('button', {type: 'button', class: 'forte largo', onclick: () => abreCad('invest')}, 'Criar cofrinho'), D.cofrinhos.length > 0 && PEDE && !gira.on && !calmo && h('button', {type: 'button', id: 'mov', class: 'mais', onclick: ligaMov}, 'Mexer com o celular')),
       h('section', null, h('h2', null, 'Quanto da renda você guardou'), h('div', {class: 'aro'}, h('div', null, partes.aro = aro(), h('div', {class: 'pc', id: 'pc'})), h('p', {id: 'pct'}))),
       partes.tx = cartaoG('% da renda guardada por mês', D.carteira ? 'O que você guardou ÷ o que entrou.' : 'Depósitos nos cofrinhos ÷ o que entrou.', ''),
       h('div', {class: 'trio larga'}, quad('Depositou', 'i1', 'qe'), quad('Retirou', 'i2', 'qs'), quad('Rendeu', 'i3', 'qi'), quad('Resultado', 'i4', 'qb')),
@@ -211,8 +237,9 @@ const telas = {
       const is = idx(per), sal = D.cofrinhos.map(c => saldoCof(c, fim())), t = soma(sal, x => x), dep = soma(is, i => mov(i, DEP)), ret = soma(is, i => mov(i, RET)), ren = soma(is, i => mov(i, REN)), e = renda(is), tx = taxa(is);
       poe('#her', per ? 'Guardado no fim de ' + MESES[per - 1] : D.carteira ? 'Total guardado' : 'Guardado no Inter'); heroi(t);
       const ini = soma(D.cofrinhos, c => c.inicial); poe('#hes', t - ini ? `${R(Math.abs(t - ini))} ${t > ini ? 'a mais' : 'a menos'} que no começo do ano` : 'Igual ao começo do ano');
+      partes.pt._n = D.cofrinhos.map(c => c.nome).join('|');
       sal.forEach((v, k) => {
-        const p = partes.pt.children[k], q = t > 0 ? Math.max(0, v) / t : 0, ant = p._s; p._s = v; numero(p.querySelector('.val'), v); p.querySelector('.fr').textContent = pct(q * 100) + ' do total';
+        const p = partes.pt.children[k], meta = D.cofrinhos[k].meta || 0, q = meta ? Math.min(1, Math.max(0, v) / meta) : t > 0 ? Math.max(0, v) / t : 0, ant = p._s; p._s = v; numero(p.querySelector('.val'), v); p.querySelector('.fr').textContent = meta ? pct(Math.max(0, v) / meta * 100) + ' da meta' : pct(q * 100) + ' do total';
         p._y = q ? .96 - q * .88 : 1.05; const sobe = () => { if (!gira.on) p.querySelector('.agua').style.transform = `translateY(${p._y * 100}%)`; else acorda(); }; ant === undefined ? depois(sobe) : sobe();
         if (ant !== undefined && ant !== v && !partes._troca) { p.classList.remove('sobe', 'desce', 'mexe'); void p.offsetWidth; p.classList.add('mexe', v > ant ? 'sobe' : 'desce'); setTimeout(() => p.classList.remove('sobe', 'desce', 'mexe'), 3000); }
       });
@@ -313,7 +340,7 @@ function recebe(n, avisa) {
     const nv = n.lancamentos.filter(l => { const k = l.join('|'); return c[k] ? (c[k]--, false) : true; });
     nv.length > 3 ? toast(nv.length + ' movimentações novas') : nv.forEach(l => toast(`${l[2]} de ${R(l[3])} em ${l[1]}`));
   }
-  aviso(); cabeca(); partes.pt && partes.pt.children.length !== D.cofrinhos.length ? monta() : telas[vista].muda();
+  aviso(); cabeca(); partes.pt && partes.pt._n !== D.cofrinhos.map(c => c.nome).join('|') ? monta() : telas[vista].muda();
 }
 function simula(tipo) {
   if (vista !== 'investimentos') { vista = 'investimentos'; monta(); }
@@ -326,7 +353,7 @@ function simula(tipo) {
 let lendo = false;
 async function busca(u, corpo, ano) {
   const c = new AbortController(), t = setTimeout(() => c.abort(), 60000);
-  try { const r = await (await fetch(u, {method: 'POST', body: JSON.stringify(corpo || (ano ? {ano} : {})), signal: c.signal, credentials: 'omit'})).json(); if (corpo && r.ok) return r; if (!r.ok || !Array.isArray(r.meses) || r.meses.length !== 12) throw Object.assign(new Error(r.erro || 'Resposta inesperada da planilha'), {msg: r.erro || 'Resposta inesperada da planilha'}); return r; } finally { clearTimeout(t); }
+  try { const r = await (await fetch(u, {method: 'POST', body: JSON.stringify({...(corpo || (ano ? {ano} : {})), ...(aberto && !(corpo && corpo.chave) ? {chave: aberto.chave} : {})}), signal: c.signal, credentials: 'omit'})).json(); if (r.trava) { if (u === url && !exemplo && !(corpo && corpo.chave)) pedeSenha(r); throw Object.assign(new Error(r.erro), {trava: r}); } if (corpo && r.ok && !(corpo.chave && !corpo.acao)) return r; if (!r.ok || !Array.isArray(r.meses) || r.meses.length !== 12) throw Object.assign(new Error(r.erro || 'Resposta inesperada da planilha'), {msg: r.erro || 'Resposta inesperada da planilha'}); return r; } finally { clearTimeout(t); }
 }
 const agora = () => new Date().toLocaleTimeString('pt-BR', {hour: '2-digit', minute: '2-digit'});
 async function atualiza() {
@@ -338,13 +365,13 @@ function cabecaCon() { const c = $('#conexao'); if (exemplo) return; c.className
 setInterval(() => { envia(); atualiza(); }, 30000); addEventListener('online', () => envia()); addEventListener('visibilitychange', atualiza); addEventListener('online', atualiza);
 function abreDlg() { $('#err').textContent = ''; $('#url').value = ''; $('#sair').hidden = !url; $('#dt').textContent = !url ? 'Ligar minha planilha' : 'Planilha ligada'; $('#dlg').showModal(); }
 $('#conexao').onclick = abreDlg; $('#fechar').onclick = () => $('#dlg').close();
-$('#sair').onclick = () => { for (const k of ['url', 'dados', 'hora', 'fila', 'ano']) guarda.set(k, null); url = null; anoSel = 0; fila = []; exemplo = true; hora = ''; $('#dlg').close(); inicio(DEMO()); };
+$('#sair').onclick = () => { esquece(); url = null; anoSel = 0; fila = []; exemplo = true; hora = ''; $('#dlg').close(); inicio(DEMO()); };
 $('#fcon').onsubmit = async e => {
   e.preventDefault(); const u = $('#url').value.trim().replace(/[?#].*$/, ''), b = $('#fcon .forte'), er = $('#err'); if (b.disabled) return; er.textContent = '';
   if (!URL_OK.test(u)) { er.textContent = 'Este não é o endereço certo. Ele começa com https://script.google.com e termina em /exec.'; return; }
   b.disabled = true; b.textContent = 'Ligando…';
   try { const n = await busca(u); url = u; exemplo = false; estado = 'on'; hora = agora(); guarda.set('url', u); guarda.set('dados', JSON.stringify(n)); guarda.set('hora', hora); $('#dlg').close(); inicio(n); toast('Planilha ligada'); }
-  catch (x) { er.textContent = x.msg || 'Não consegui falar com o Google. Confira a internet e se "Quem pode acessar" ficou como Qualquer pessoa.'; }
+  catch (x) { if (x.trava) { $('#dlg').close(); pedeSenha(x.trava, u); return; } er.textContent = x.msg || 'Não consegui falar com o Google. Confira a internet e se "Quem pode acessar" ficou como Qualquer pessoa.'; }
   finally { b.disabled = false; b.textContent = 'Ligar'; }
 };
 $('#olho').onclick = () => { oculto = !oculto; guarda.set('oculto', oculto ? '1' : '0'); cabeca(); troca(); };
@@ -399,7 +426,7 @@ async function envia() {
   try {
     for (let x; (x = fila.find(y => !y.ok));) {
       let r; try { r = await busca(url, {acao: 'lancar', ...x}); } catch (e) {
-        if (!e.msg) { if (!x.avisou) { x.avisou = true; poeFila(fila); toast('Sem internet. Vou lançar assim que voltar.'); } break; }
+        if (e.trava) break; if (!e.msg) { if (!x.avisou) { x.avisou = true; poeFila(fila); toast('Sem internet. Vou lançar assim que voltar.'); } break; }
         poeFila(fila.filter(y => y !== x)); redesenha(); toast('Não lancei: ' + e.msg, 'Corrigir', () => abreLan(x), 15000); continue;
       }
       if (r.gravado !== x.id) { poeFila(fila.filter(y => y !== x)); redesenha(); toast('Não lancei: a ponte precisa ser atualizada.', 'Como', () => abreLan(x), 15000); break; }
@@ -587,40 +614,168 @@ const CAD = {
   cartao: {n: 'Cartão', s: 'Nome, fechamento e vencimento', f: [[['nome', 'txt', 'Nome do cartão', 'Nubank'], ['quem', 'txt', 'De quem é?', 'Opcional']], [['fecha', 'dia', 'Fecha em que dia?'], ['vence', 'dia', 'Vence em que dia?']]]},
   renda: {n: 'Renda fixa', s: 'Salário e outras que entram todo mês', f: [[['nome', 'txt', 'Quem paga?', 'Empresa'], ['cat', 'sel', 'Tipo', () => D.rendas]], [['valor', 'val', 'Valor por mês'], ['dia', 'dia', 'Cai em que dia?'], ['mes', 'mes', 'A partir de qual mês?']]], obs: 'Mudou o valor? Cadastre de novo com o mesmo nome e o mês da mudança. Os meses anteriores não mudam.'},
   fixa: {n: 'Conta de todo mês', s: 'Aluguel, luz, internet', f: [[['nome', 'txt', 'Para quem você paga?', 'Imobiliária'], ['cat', 'sel', 'Classificação', () => D.gastos]], [['valor', 'val', 'Valor por mês'], ['dia', 'dia', 'Vence em que dia?'], ['mes', 'mes', 'A partir de qual mês?']]], obs: 'Mudou o valor? Cadastre de novo com o mesmo nome e o mês da mudança. Os meses anteriores não mudam.'},
-  invest: {n: 'Investimento', s: 'Cofrinho, CDB, LCI', f: [[['nome', 'txt', 'Nome', 'Reserva'], ['tipo', 'sel', 'Tipo', () => LST().tipos], ['banco', 'sel', 'Banco', () => LST().bancos]], [['tinha', 'val', 'Quanto já tinha em janeiro?', 0], ['meta', 'val', 'Meta', 0]]]},
+  invest: {n: 'Investimento', s: 'Cofrinho, CDB, LCI. Vira um cofrinho na tela', f: [[['nome', 'txt', 'Nome', 'Reserva'], ['tipo', 'sel', 'Tipo', () => LST().tipos], ['banco', 'sel', 'Banco', () => LST().bancos]], [['tinha', 'val', 'Quanto já tinha em janeiro?', 0], ['meta', 'val', 'Meta', 0]]]},
   classe: {n: 'Classificação de gasto', s: 'Aparece quando você lança uma saída', f: [[['nome', 'txt', 'Nome', 'Academia'], ['grupo', 'sel', 'Grupo', () => LST().grupos]]]},
   grupo: {n: 'Grupo de gastos', s: 'Como Essencial e Supérfluo', f: [[['nome', 'txt', 'Nome do grupo', 'Lazer']]]},
   saldo: {n: 'Saldo de janeiro', s: 'Só o dinheiro da conta, sem investimentos', f: [[['valor', 'val', 'Quanto tinha na conta?', 0]]]},
+  pessoa: {n: 'Pessoa', s: 'Dona de um cartão', novo: 7, f: [[['nome', 'txt', 'Nome', 'Ana']]]},
+  banco: {n: 'Banco', s: 'Onde ficam os investimentos', novo: 7, f: [[['nome', 'txt', 'Nome do banco', 'Nubank']]]},
+  tipo: {n: 'Tipo de investimento', s: 'Cofrinho, CDB, LCI', novo: 7, f: [[['nome', 'txt', 'Nome do tipo', 'Tesouro']]]},
+  entrada: {n: 'Tipo de entrada', s: 'Salário, serviço, venda', novo: 7, f: [[['nome', 'txt', 'Nome do tipo', 'Comissão']]]},
   guardar: {n: 'Quanto guardar por mês', s: 'Sua meta mensal de investimento', f: [[['valor', 'val', 'Valor por mês', 0]]]}
 };
-function abreCad(tipo) {
+function abreCad(tipo, c, de) {
   if (!(D.versao >= 6)) return faltaPonte();
-  L = null; K = tipo ? {tipo, i: 0, c: tipo === 'saldo' ? {valor: LST().inicial} : tipo === 'guardar' ? {valor: LST().guardar} : {}} : null; mostraLan(); telaCad();
+  L = null; K = tipo ? {tipo, i: 0, de, c: c || (tipo === 'saldo' ? {valor: LST().inicial} : tipo === 'guardar' ? {valor: LST().guardar} : {})} : null; mostraLan(); telaCad();
 }
-function voltaCad() { if (!K) return abreLan(); if (K.i) { K.i--; return telaCad(-1); } K = null; telaCad(-1); }
+function voltaCad() { if (!K) return abreLan(); if (K.i) { K.i--; return telaCad(-1); } const de = K.de; K = null; de ? de(-1) : telaCad(-1); }
 function campoCad([k, t, rot, x], pronto) {
   let e; const id = 'k-' + k;
   if (t === 'txt') { e = h('input', {id, maxlength: 40, autocomplete: 'off', placeholder: x === 'Opcional' ? x : 'Ex.: ' + x, value: K.c[k] || ''}); e.oninput = () => { K.c[k] = e.value; pronto(); }; }
   else if (t === 'val') { const p = () => { e.value = K.c[k] ? real.format(K.c[k]) : ''; }; e = h('input', {id, inputmode: 'numeric', autocomplete: 'off', placeholder: 'R$ 0,00'}); p(); e.oninput = () => { K.c[k] = Number(e.value.replace(/\D/g, '').slice(-10)) / 100; p(); e.setSelectionRange(e.value.length, e.value.length); pronto(); }; }
-  else { const l = t === 'dia' ? nomesD : t === 'mes' ? MESES.map((n, i) => [i + 1, n]) : (x() || []).map(n => [n, n]); if (t === 'mes' && !K.c[k]) K.c[k] = 1; e = h('select', {id}, h('option', {value: ''}, 'Escolha'), l.map(([v, n]) => h('option', {value: v}, n))); e.value = K.c[k] || ''; e.onchange = () => { K.c[k] = e.value; pronto(); }; }
+  else { const l = t === 'dia' ? nomesD : t === 'mes' ? MESES.map((n, i) => [i + 1, n]) : (x() || []).map(n => [n, n]); if (t === 'mes' && !K.c[k]) K.c[k] = 1; e = h('select', {id}, h('option', {value: ''}, 'Escolha'), l.map(([v, n]) => h('option', {value: v}, n))); e.value = K.c[k] || ''; e.onchange = () => { K.c[k] = e.value; pronto(); }; if (!e.value) K.c[k] = ''; }
   return [h('p', {class: 'rot'}, h('label', {for: id}, rot)), e];
 }
 function telaCad(dir = 1) {
-  const T = K && CAD[K.tipo], fs = T && T.f[K.i], ult = T && K.i === T.f.length - 1; let corpo;
-  if (!T) corpo = h('div', {class: 'ops'}, Object.entries(CAD).map(([k, c], i) => h('button', {type: 'button', onclick: () => abreCad(k)}, h('i', {style: `background:var(--s${i % 8 + 1})`}), h('span', null, h('b', null, c.n), h('small', null, c.s)), h('em', {'aria-hidden': 'true'}, '›'))));
+  const T = K && CAD[K.tipo], F = T && (K.item ? T.f.map(p => p.filter(f => f[0] !== 'mes')) : T.f), fs = T && F[K.i], ult = T && K.i === F.length - 1; let corpo;
+  if (!T) corpo = h('div', {class: 'ops'}, Object.entries(CAD).filter(([, c]) => !c.novo).map(([k, c], i) => h('button', {type: 'button', onclick: () => abreCad(k)}, h('i', {style: `background:var(--s${i % 8 + 1})`}), h('span', null, h('b', null, c.n), h('small', null, c.s)), h('em', {'aria-hidden': 'true'}, '›'))));
   else {
     const b = h('button', {type: 'submit', class: 'forte largo', id: 'kb'}, ult ? 'Salvar' : 'Continuar'), er = h('p', {role: 'alert', id: 'ke', css: 'color:#b3261e'}), pronto = () => { er.textContent = ''; b.disabled = fs.some(([k, t, r, x]) => x !== 'Opcional' && !(t === 'val' && x === 0) && !String(K.c[k] || '').trim()); };
-    corpo = h('form', {onsubmit: e => { e.preventDefault(); if (b.disabled) return; if (!ult) { K.i++; return telaCad(); } salvaCad(b, er); }}, fs.flatMap(f => campoCad(f, pronto)), ult && T.obs && h('p', {class: 'mut sm', css: 'margin-top:14px'}, T.obs), er, b); pronto();
+    corpo = h('form', {onsubmit: e => { e.preventDefault(); if (b.disabled) return; if (!ult) { K.i++; return telaCad(); } salvaCad(b, er); }}, fs.flatMap(f => campoCad(f, pronto)), ult && T.obs && !K.item && h('p', {class: 'mut sm', css: 'margin-top:14px'}, T.obs), er, b); pronto();
   }
-  const t = h('h2', {tabindex: -1}, T ? T.n : 'O que você quer cadastrar?');
-  $('#lan').replaceChildren(h('div', {class: 'lt'}, h('button', {type: 'button', class: 'ico', 'aria-label': 'Voltar', onclick: voltaCad}, '‹'), h('div', {class: 'prog', 'aria-hidden': 'true'}, h('i', {style: `width:${T ? (K.i + 2) / (T.f.length + 1) * 100 : 15}%`})), h('button', {type: 'button', class: 'ico', 'aria-label': 'Fechar', onclick: () => $('#lan').close()}, '✕')),
+  quadro(T ? K.item ? 'Corrigir ' + K.item.nome : T.n : 'O que você quer cadastrar?', corpo, voltaCad, dir, T ? (K.i + 2) / (T.f.length + 1) * 100 : 15);
+}
+function quadro(titulo, corpo, volta, dir = 1, prog) {
+  const t = h('h2', {tabindex: -1}, titulo);
+  $('#lan').replaceChildren(h('div', {class: 'lt'}, volta ? h('button', {type: 'button', class: 'ico', 'aria-label': 'Voltar', onclick: volta}, '‹') : h('span'), prog ? h('div', {class: 'prog', 'aria-hidden': 'true'}, h('i', {style: `width:${prog}%`})) : h('span'), h('button', {type: 'button', class: 'ico', 'aria-label': 'Fechar', onclick: () => $('#lan').close()}, '✕')),
     h('div', {class: 'tela' + (dir > 0 ? ' ida' : ' vinda')}, t, corpo)); $('#lan').scrollTop = 0; t.focus();
 }
 async function salvaCad(b, er) {
   const k = K, nome = CAD[k.tipo].n; b.disabled = true; b.textContent = 'Salvando…';
-  try { const r = await busca(url, {acao: 'cadastrar', tipo: k.tipo, campos: k.c, ano: D.ano}); if (!r.cadastrado) throw Object.assign(new Error(), {msg: 'A ponte precisa ser atualizada.'}); toast(`${r.cadastrado}: salvo no Menu`); if (K === k) { K = null; telaCad(-1); } atualiza(); }
+  try { const r = await busca(url, {acao: 'cadastrar', tipo: k.tipo, campos: k.c, ano: D.ano, ...(k.item ? {op: 'corrigir', lin: k.item.lin, col: k.item.col, antes: k.item.nome} : {})}); if (!r.cadastrado) throw Object.assign(new Error(), {msg: 'A ponte precisa ser atualizada.'}); toast(`${r.cadastrado}: salvo no Menu`); if (k.de) await relê(); if (K === k) { K = null; k.de ? k.de(-1) : telaCad(-1); } if (!k.de) atualiza(); }
   catch (e) { b.disabled = false; b.textContent = 'Salvar'; er.textContent = e.msg || `Sem internet. O cadastro (${nome}) não foi salvo.`; }
 }
+
+// ---------- menu: carteira, perfil e senha ----------
+const linhaMenu = (cor, nome, sub, f) => h('button', {type: 'button', onclick: f}, h('i', {style: 'background:' + cor}), h('span', null, h('b', null, nome), h('small', null, sub)), h('em', {'aria-hidden': 'true'}, '›'));
+async function relê() { for (let i = 0; lendo && i < 100; i++) await new Promise(f => setTimeout(f, 200)); await atualiza(); }
+let perfil = {}; try { perfil = JSON.parse(disco.get('perfil')) || {}; } catch {}
+const rosto = () => perfil.foto ? h('img', {src: perfil.foto, alt: ''}) : perfil.nome ? h('b', null, perfil.nome.trim()[0].toUpperCase()) : (() => { const s = svg('svg', {viewBox: '0 0 24 24', 'aria-hidden': 'true'}); s.append(svg('circle', {cx: 12, cy: 8, r: 4}), svg('path', {d: 'M4 21c0-4.500 3.500-7 8-7s8 2.500 8 7'})); return s; })();
+function pintaPerfil() { $('#perfil').replaceChildren(rosto()); }
+function guardaPerfil() { disco.set('perfil', JSON.stringify(perfil)); pintaPerfil(); }
+function abreMenu(dir = 1) {
+  L = K = null; mostraLan();
+  quadro(perfil.nome ? 'Olá, ' + perfil.nome : 'Menu', h('div', {class: 'ops'},
+    h('button', {type: 'button', onclick: () => telaPerfil()}, h('span', {class: 'rosto'}, rosto()), h('span', null, h('b', null, 'Meu perfil'), h('small', null, 'Foto e nome')), h('em', {'aria-hidden': 'true'}, '›')),
+    linhaMenu('var(--s1)', 'Carteira', 'Cartões, salário, contas, cofrinhos', () => telaCarteira()),
+    linhaMenu('var(--s7)', 'Senha', aberto ? 'Alterar ou tirar' : 'Criar uma senha para abrir o Vambora', () => telaSenha()),
+    linhaMenu('var(--s3)', 'Planilha ligada', url ? 'Ligada neste aparelho' : 'Ligar minha planilha', () => { $('#lan').close(); abreDlg(); }),
+    aberto && linhaMenu('var(--s2)', 'Bloquear agora', 'Pede a senha para voltar', () => bloqueia())), null, dir);
+}
+function telaPerfil(dir = 1) {
+  const er = h('p', {role: 'alert', css: 'color:#b3261e'}), nome = h('input', {id: 'pn', maxlength: 30, autocomplete: 'off', placeholder: 'Como quer ser chamado?', value: perfil.nome || ''}), arq = h('input', {type: 'file', accept: 'image/*', id: 'pf', hidden: ''});
+  arq.onchange = async () => {
+    const f = arq.files[0]; if (!f) return; er.textContent = '';
+    try { const b = await createImageBitmap(f), l = Math.min(b.width, b.height), c = h('canvas', {width: 320, height: 320}); c.getContext('2d').drawImage(b, (b.width - l) / 2, (b.height - l) / 2, l, l, 0, 0, 320, 320); perfil.nome = nome.value.trim(); perfil.foto = c.toDataURL('image/jpeg', .85); guardaPerfil(); telaPerfil(0); }
+    catch { er.textContent = 'Não consegui abrir esta foto. Tente outra.'; }
+  };
+  quadro('Meu perfil', h('form', {onsubmit(e) { e.preventDefault(); perfil.nome = nome.value.trim(); guardaPerfil(); toast('Perfil salvo'); abreMenu(-1); }},
+    h('button', {type: 'button', class: 'rosto grande', 'aria-label': 'Escolher foto', onclick: () => arq.click()}, rosto()), arq, h('div', {class: 'acts', css: 'justify-content:center'}, h('button', {type: 'button', onclick: () => arq.click()}, perfil.foto ? 'Trocar foto' : 'Escolher foto'), perfil.foto && h('button', {type: 'button', onclick() { perfil.nome = nome.value.trim(); delete perfil.foto; guardaPerfil(); telaPerfil(0); }}, 'Tirar foto do perfil')),
+    h('p', {class: 'rot'}, h('label', {for: 'pn'}, 'Nome')), nome, h('p', {class: 'mut sm'}, 'A foto e o nome ficam só neste aparelho.'), er, h('button', {type: 'submit', class: 'forte largo'}, 'Salvar')), () => abreMenu(-1), dir);
+}
+// Carteira: primeiro os grupos, depois os itens de um grupo, depois o que fazer com o item.
+const nomeMes = m => m ? MESES[+m.slice(5) - 1] + (+m.slice(0, 4) === D.ano ? '' : ' de ' + m.slice(0, 4)) : '';
+const DIZ = {
+  cartao: x => `Fecha dia ${x.fecha}, vence dia ${x.vence}` + (x.quem ? `, de ${x.quem}` : ''), renda: x => `${R(x.valor)}, dia ${x.dia}, ` + (x.ate ? `até ${nomeMes(x.ate)}` : `desde ${nomeMes(x.de)}`), fixa: x => DIZ.renda(x),
+  invest: x => [x.tipo, x.banco, x.meta ? 'meta ' + R(x.meta) : ''].filter(Boolean).join(', '), classe: x => x.grupo || 'Sem grupo'
+};
+const CARTEIRA = [['cartao', 'Cartões'], ['renda', 'Renda fixa'], ['fixa', 'Contas de todo mês'], ['invest', 'Investimentos'], ['classe', 'Classificações de gasto'], ['grupo', 'Grupos de gastos'], ['entrada', 'Tipos de entrada'], ['tipo', 'Tipos de investimento'], ['banco', 'Bancos'], ['pessoa', 'Pessoas']];
+function telaCarteira(dir = 1) {
+  if (exemplo) return quadro('Carteira', [h('p', null, 'Ligue a sua planilha para ver e mudar os cadastros.'), h('button', {type: 'button', class: 'forte largo', onclick() { $('#lan').close(); abreDlg(); }}, 'Ligar planilha')], () => abreMenu(-1), dir);
+  if (!D.carteira || !(D.versao >= 7)) return faltaPonte();
+  const I = LST().itens, vivos = l => l.filter(x => !x.ate || +x.ate.slice(5) >= hoje() && +x.ate.slice(0, 4) >= D.ano), tot = k => R(soma(vivos(I[k]).filter(x => !x.de || x.de <= `${D.ano}-${String(hoje()).padStart(2, '0')}`), x => x.valor)) + ' por mês';
+  mostraLan(); quadro('Carteira', h('div', {class: 'ops'}, linhaMenu('var(--s3)', 'Saldo de janeiro', R(LST().inicial), () => abreCad('saldo', null, telaCarteira)), linhaMenu('var(--s7)', 'Quanto guardar por mês', R(LST().guardar), () => abreCad('guardar', null, telaCarteira)),
+    CARTEIRA.map(([k, n], i) => linhaMenu(`var(--s${i % 8 + 1})`, n, !I[k].length ? 'Nenhum ainda' : k === 'renda' || k === 'fixa' ? tot(k) : plural(I[k].length, 'cadastrado', 'cadastrados'), () => telaLista(k)))), () => abreMenu(-1), dir);
+}
+function telaLista(k, dir = 1) {
+  const l = LST().itens[k], volta = d => telaLista(k, d);
+  quadro(CARTEIRA.find(x => x[0] === k)[1], [h('button', {type: 'button', class: 'forte largo', css: 'margin:0 0 16px', onclick: () => abreCad(k, null, volta)}, 'Adicionar'), l.length ? h('div', {class: 'ops'}, l.map(x => linhaMenu(x.ate ? 'var(--s0)' : 'var(--s1)', x.nome, DIZ[k] ? DIZ[k](x) : 'Mudar o nome ou apagar', () => telaItem(k, x)))) : h('p', {class: 'mut'}, 'Nada cadastrado ainda.')], () => telaCarteira(-1), dir);
+}
+function telaItem(k, x, dir = 1) {
+  const volta = d => telaLista(k, d), fixo = k === 'renda' || k === 'fixa', aqui = d => telaItem(k, x, d);
+  quadro(x.nome, [DIZ[k] && h('p', {class: 'mut', css: 'margin:-12px 0 18px'}, DIZ[k](x)), h('div', {class: 'ops'},
+    fixo && !x.ate && linhaMenu('var(--s3)', 'O valor mudou', 'Vale a partir do mês que você escolher', () => abreCad(k, {nome: x.nome, cat: x.cat, dia: x.dia, valor: x.valor, mes: Math.min(12, hoje() + 1)}, volta)),
+    linhaMenu('var(--s1)', 'Corrigir', DIZ[k] ? fixo ? 'Arruma os dados em todos os meses' : 'Mudar os dados' : 'Mudar o nome', () => { abreCad(k, {...x}, volta); K.item = x; telaCad(); }),
+    fixo && linhaMenu('var(--s4)', x.ate ? 'Mudar o fim' : 'Encerrar', x.ate ? `Hoje termina em ${nomeMes(x.ate)}` : 'Escolher o último mês', () => telaFim(k, x, aqui)),
+    linhaMenu('var(--s2)', 'Apagar', 'Só se ainda não foi usado', () => telaApaga(k, x, aqui)))], () => volta(-1), dir);
+}
+async function mudaItem(k, x, op, campos, b, er, feito) {
+  const rot = b.textContent; b.disabled = true; b.textContent = 'Salvando…';
+  try { await busca(url, {acao: 'cadastrar', tipo: k, op, lin: x.lin, col: x.col, antes: x.nome, campos, ano: D.ano}); toast(`${x.nome}: ${feito}`); await relê(); if (b.isConnected) telaLista(k, -1); }
+  catch (e) { b.disabled = false; b.textContent = rot; er.textContent = e.msg || 'Sem internet. Nada mudou.'; }
+}
+function telaFim(k, x, volta) {
+  const s = h('select', {id: 'fm'}, h('option', {value: 0}, 'Sem data para terminar'), MESES.map((m, i) => h('option', {value: i + 1}, 'Até ' + m))), er = h('p', {role: 'alert', css: 'color:#b3261e'}), b = h('button', {type: 'submit', class: 'forte largo'}, 'Salvar'); s.value = x.ate ? +x.ate.slice(5) : hoje();
+  quadro('Até quando?', h('form', {onsubmit(e) { e.preventDefault(); if (!b.disabled) mudaItem(k, x, 'encerrar', {mes: +s.value}, b, er, 'salvo no Menu'); }}, h('p', {class: 'rot'}, h('label', {for: 'fm'}, 'Último mês de ' + x.nome)), s, er, b), () => volta(-1));
+}
+function telaApaga(k, x, volta) {
+  const er = h('p', {role: 'alert', css: 'color:#b3261e'}), b = h('button', {type: 'button', class: 'forte largo', onclick: () => mudaItem(k, x, 'apagar', {}, b, er, 'apagado do Menu')}, 'Apagar');
+  quadro(`Apagar ${x.nome}?`, [h('p', null, 'Sai do Menu da planilha. Se já foi usado em algum mês, eu aviso e não apago.'), er, b, h('button', {type: 'button', class: 'largo', css: 'margin-top:10px', onclick: () => volta(-1)}, 'Voltar')], () => volta(-1));
+}
+
+// ---------- senha ----------
+const campoSenha = (id, rot, novo) => [h('p', {class: 'rot'}, h('label', {for: id}, rot)), h('input', {id, type: 'password', autocomplete: novo ? 'new-password' : 'current-password', maxlength: 60})];
+function telaSenha(dir = 1) {
+  const volta = () => abreMenu(-1);
+  if (exemplo) return quadro('Senha', [h('p', null, 'Ligue a sua planilha antes de criar a senha.'), h('button', {type: 'button', class: 'forte largo', onclick() { $('#lan').close(); abreDlg(); }}, 'Ligar planilha')], volta, dir);
+  if (!(D.versao >= 7)) return faltaPonte();
+  if (!aberto) return formSenha('Criar senha', volta, dir);
+  quadro('Senha', h('div', {class: 'ops'}, linhaMenu('var(--s7)', 'Alterar senha', 'Trocar por outra', () => formSenha('Alterar senha', () => telaSenha(-1))), linhaMenu('var(--s2)', 'Tirar a senha', 'O Vambora volta a abrir direto', () => formSenha('Tirar a senha', () => telaSenha(-1)))), volta, dir);
+}
+function formSenha(tit, volta, dir) {
+  const tirar = tit === 'Tirar a senha', tinha = !!aberto, er = h('p', {role: 'alert', css: 'color:#b3261e'}), b = h('button', {type: 'submit', class: 'forte largo'}, tirar ? 'Tirar senha' : 'Salvar senha');
+  quadro(tit, h('form', {async onsubmit(e) {
+    e.preventDefault(); if (b.disabled) return; er.textContent = ''; const v = i => $('#' + i) ? $('#' + i).value : '';
+    if (!tirar && v('s1').length < 6) return er.textContent = 'Use pelo menos 6 letras ou números.';
+    if (!tirar && v('s1') !== v('s2')) return er.textContent = 'As duas senhas não são iguais.';
+    const rot = b.textContent; b.disabled = true; b.textContent = 'Salvando…';
+    try {
+      const velha = tinha ? (await derivar(v('s0'), aberto.sal)).chave : null; if (tinha && velha !== aberto.chave) throw Object.assign(new Error(), {msg: 'A senha atual está errada.'});
+      if (tirar) { await busca(url, {acao: 'senha', nova: ''}); semCofre(); toast('Senha tirada'); }
+      else { const n = await derivar(v('s1'), novoSal()); await busca(url, {acao: 'senha', nova: n.chave, sal: n.sal}); await poeCofre(n); toast(tinha ? 'Senha alterada' : 'Senha criada'); }
+      if (b.isConnected) abreMenu(-1);
+    } catch (x) { er.textContent = x.msg || (x.trava ? x.trava.erro : 'Sem internet. A senha não mudou.'); b.disabled = false; b.textContent = rot; }
+  }}, tinha && campoSenha('s0', 'Senha atual'), !tirar && [campoSenha('s1', tinha ? 'Senha nova' : 'Senha', true), campoSenha('s2', 'Repita a senha', true), h('p', {class: 'mut sm'}, 'Pelo menos 6 letras ou números. O Vambora pede a senha ao abrir e depois de 5 minutos fora dele.')].flat(), er, b), volta, dir);
+}
+async function poeCofre(n) { n.d = {}; for (const k of SIGILO) { const v = guarda.get(k); if (v !== null) n.d[k] = v; } aberto = n; await gravaCofre(); if (temCofre()) for (const k of SIGILO) disco.set(k, null); }
+function semCofre() { const d = aberto ? aberto.d : {}; aberto = null; disco.set('cofre', null); for (const k of SIGILO) disco.set(k, d[k] === undefined ? null : d[k]); }
+function esquece() { aberto = null; for (const k of ['cofre', ...SIGILO]) disco.set(k, null); }
+// Tela que cobre tudo até a senha certa. r: a ponte pediu a senha (aparelho novo ou senha trocada em outro lugar). novo: endereço ainda não ligado.
+let pedindo = false;
+function pedeSenha(r, novo) {
+  if (pedindo) return; pedindo = true; const alvo = novo || url, T = $('#tranca'), er = h('p', {role: 'alert'}), i = h('input', {id: 'st', type: 'password', autocomplete: 'current-password', maxlength: 60, 'aria-label': 'Senha', placeholder: 'Senha'}), b = h('button', {type: 'submit', class: 'largo'}, 'Entrar'); if (r && r.espera) er.textContent = r.erro;
+  const sai = () => { pedindo = false; T.hidden = true; T.replaceChildren(); document.body.classList.remove('travado'); };
+  T.replaceChildren(h('form', {async onsubmit(e) {
+    e.preventDefault(); if (b.disabled || !i.value) return; er.textContent = ''; b.disabled = true; b.textContent = 'Abrindo…';
+    try {
+      if (!r) { const a = await abreCofre(i.value); aberto = a; sai(); comeca(); return; }
+      const a = await derivar(i.value, r.sal), n = await busca(alvo, {chave: a.chave, ...(novo || !anoSel ? {} : {ano: anoSel})});
+      if (novo) { url = novo; exemplo = false; } a.d = {}; for (const k of SIGILO) { const v = aberto ? aberto.d[k] : disco.get(k); if (v !== null && v !== undefined) a.d[k] = v; }
+      a.d.url = alvo; a.d.dados = JSON.stringify(n); a.d.hora = agora(); aberto = a; await gravaCofre(); if (temCofre()) for (const k of SIGILO) disco.set(k, null); sai(); comeca();
+    } catch (x) { if (x.trava) r = x.trava; er.textContent = x.trava ? x.trava.erro : r ? x.msg || 'Sem internet. Tente de novo.' : 'Senha errada'; b.disabled = false; b.textContent = 'Entrar'; i.select(); }
+  }}, h('div', {class: 'rosto grande'}, rosto()), h('h2', null, perfil.nome ? 'Olá, ' + perfil.nome : 'Vambora'), r && !r.espera && h('p', null, aberto ? 'A senha foi trocada. Digite a nova.' : 'Esta planilha tem senha.'), i, er, b, novo ? h('button', {type: 'button', class: 'lk', onclick: sai}, 'Voltar') : h('button', {type: 'button', class: 'lk', onclick: esqueci}, 'Esqueci a senha')));
+  T.hidden = false; document.body.classList.add('travado'); document.querySelectorAll('dialog[open]').forEach(d => { if (d.id !== 'lan' || !r) d.close(); }); i.focus();
+  function esqueci() {
+    T.replaceChildren(h('div', null, h('h2', null, 'Esqueci a senha'), h('ol', null, h('li', null, 'No computador, abra o projeto do Vambora em script.google.com.'), h('li', null, 'No alto, escolha a função zerarSenha e clique em Executar.'), h('li', null, 'Volte aqui, toque em Recomeçar e cole de novo o endereço da planilha.')), h('p', null, 'Sua planilha não muda. Só se perde o que foi lançado sem internet e ainda não chegou nela.'),
+      h('button', {type: 'button', class: 'largo', onclick() { esquece(); location.reload(); }}, 'Recomeçar'), h('button', {type: 'button', class: 'lk', onclick() { pedindo = false; pedeSenha(r, novo); }}, 'Voltar')));
+  }
+}
+async function bloqueia() {
+  if (!aberto || pedindo) return; const a = aberto; a.fechando = true; if (sujo) await escreve; if (aberto !== a) return;
+  if ($('#lan').open) $('#lan').close(); L = null; guardaLan = false; aberto = null; url = null; exemplo = true; fila = []; apelidos = {}; anoSel = 0; hora = ''; $('#toasts').replaceChildren(); inicio(DEMO()); pedeSenha();
+}
+let saiu = 0; addEventListener('visibilitychange', () => { if (document.hidden) saiu = Date.now(); else if (saiu && Date.now() - saiu > 3e5) bloqueia(); });
+$('#perfil').onclick = () => abreMenu(); pintaPerfil();
 
 // ---------- exemplo (números inventados) ----------
 function DEMO() {
@@ -641,7 +796,13 @@ function DEMO() {
 }
 function inicio(d) { D = d; per = hoje(); catSel = null; aviso(); cabeca(); monta(); }
 if (!telas[vista]) vista = 'resumo';
-let salvo = null; if (url) try { salvo = JSON.parse(guarda.get('dados')); } catch {}
-if (url && !salvo) { url = null; exemplo = true; guarda.set('url', null); }
-hora = exemplo ? '' : guarda.get('hora') || ''; inicio(salvo && url ? comFila(salvo) : DEMO()); envia(); atualiza();
+function comeca() {
+  url = guarda.get('url'); exemplo = !url; anoSel = +guarda.get('ano') || 0;
+  try { fila = JSON.parse(guarda.get('fila')) || []; } catch { fila = []; }
+  try { apelidos = JSON.parse(guarda.get('apelidos')) || {}; } catch { apelidos = {}; }
+  let salvo = null; if (url) try { salvo = JSON.parse(guarda.get('dados')); } catch {}
+  if (url && !salvo) { url = null; exemplo = true; guarda.set('url', null); }
+  hora = exemplo ? '' : guarda.get('hora') || ''; inicio(salvo && url ? comFila(salvo) : DEMO()); envia(); atualiza();
+}
+comeca(); if (temCofre()) pedeSenha();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});

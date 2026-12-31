@@ -9,3 +9,10 @@ App de visualização e lançamento (celular e computador) das planilhas anuais 
 - Publicação: GitHub Pages, branch `main`, pasta raiz. Sem etapa de build. Ao mudar arquivos, aumente a versão em `sw.js`.
 
 `fonts.css` traz Hanken Grotesk e Figtree (Google Fonts, licença OFL 1.1).
+
+## Senha
+
+- Criada no app, em Menu > Senha. A ponte guarda só o resumo (SHA-256) de uma chave derivada dela (PBKDF2) e recusa leitura e gravação sem essa chave. Depois de 10 erros, espera 15 minutos.
+- No aparelho, endereço, dados e fila ficam cifrados (AES-GCM) em `fin-cofre`. Foto e nome do perfil ficam só no aparelho, sem cifra.
+- Esqueceu: executar `zerarSenha` no Apps Script.
+- As funções da ponte terminam em `_` e `doGet` responde texto puro, para ninguém chamá-las pela página do Google.
